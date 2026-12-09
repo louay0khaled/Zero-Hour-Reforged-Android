@@ -20,7 +20,7 @@ jobs:
       - name: Apply Louay merge patches
         run: |
           set -e
-          for p in patches/merge-step0-modesplit.patch patches/merge-step1-barvisible.patch patches/merge-step1b-logexport.patch patches/merge-step1c-version.patch patches/merge-step1d-defaultclassic.patch patches/merge-step3-input.patch patches/merge-step1e-signing.patch patches/merge-step1f-version502.patch patches/merge-step1e2-keystorepath.patch patches/merge-step1g-bundledoverlay.patch patches/merge-step1h-version504.patch patches/merge-step1i-vendorretry.patch; do
+          for p in patches/merge-step0-modesplit.patch patches/merge-step1-barvisible.patch patches/merge-step1b-logexport.patch patches/merge-step1c-version.patch patches/merge-step1d-defaultclassic.patch patches/merge-step3-input.patch patches/merge-step1e-signing.patch patches/merge-step1f-version502.patch patches/merge-step1e2-keystorepath.patch patches/merge-step1g-bundledoverlay.patch patches/merge-step1h-version504.patch patches/merge-step1i-vendor-retry.patch; do
             echo "== $p"
             git apply --check "$p"
             git apply "$p"
@@ -30,6 +30,7 @@ jobs:
           grep -q 'projectDir/debug.keystore' GeneralsMD/Android/app/build.gradle
           grep -q "BundledData" GeneralsMD/Android/app/src/main/java/io/github/olcayseygan/zerohourreforged/LauncherActivity.java
           grep -q "assets/overlay.zip" build-android.sh
+          grep -q "archive_ok" GeneralsMD/Code/Tools/vendor.sh
           test -f GeneralsMD/Android/app/debug.keystore
 
       - name: Set up JDK 17
