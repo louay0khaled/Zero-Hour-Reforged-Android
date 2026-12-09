@@ -1,0 +1,49 @@
+From 4c0238873c4d08fb6a63dbf39bc43ff319b5464d Mon Sep 17 00:00:00 2001
+From: louay0khaled <louay0khaled@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 00:34:58 +0300
+Subject: [PATCH] merge step 1j: vendored archive cache wins over the network
+
+---
+ GeneralsMD/Code/Tools/vendor.sh | 12 ++++++++++++
+ build-android.sh                |  2 +-
+ 2 files changed, 13 insertions(+), 1 deletion(-)
+
+diff --git a/GeneralsMD/Code/Tools/vendor.sh b/GeneralsMD/Code/Tools/vendor.sh
+index 7be678f..17eb2fc 100755
+--- a/GeneralsMD/Code/Tools/vendor.sh
++++ b/GeneralsMD/Code/Tools/vendor.sh
+@@ -88,6 +88,18 @@ get_file() { # url destination -> prints destination
+   local url="$1" destination="$2"
+   if [ -e "$destination" ]; then printf '%s\n' "$destination"; return 0; fi
+   mkdir -p "$(dirname "$destination")"
++  # A vendored copy in the repository wins over the network: zlib.net answers GitHub runners with
++  # non-gzip bytes (measured 2026-12-09, three attempts), and a build must not depend on a third
++  # party's mood. The copy is validated like a download; a bad one falls through to the network.
++  if [ -n "${ZHR_VENDOR_CACHE:-}" ] && [ -f "$ZHR_VENDOR_CACHE/$(basename "$destination")" ]; then
++    if archive_ok "$ZHR_VENDOR_CACHE/$(basename "$destination")" "$destination"; then
++      step "using vendored $(basename "$destination")"
++      cp -f "$ZHR_VENDOR_CACHE/$(basename "$destination")" "$destination"
++      printf '%s\n' "$destination"
++      return 0
++    fi
++    step "vendored $(basename "$destination") is not a valid archive; downloading instead"
++  fi
+   step "downloading $(basename "$destination")"
+   local attempt
+   for attempt in 1 2 3; do
+diff --git a/build-android.sh b/build-android.sh
+index 666e7d7..941bd5f 100644
+--- a/build-android.sh
++++ b/build-android.sh
+@@ -122,7 +122,7 @@ echo "[android] update check: $([ -n "$CHANNEL_URL" ] && [ -n "$CHANNEL_PUBKEY"
+ echo "[android] tree:   $BUILD"
+ 
+ # --- third-party sources, as for Linux; a phone takes no upscaled art ---
+-"$SRC/Tools/vendor.sh" --no-art || fail "fetching the third-party sources failed."
++ZHR_VENDOR_CACHE="$ROOT/patches/vendor-cache" "$SRC/Tools/vendor.sh" --no-art || fail "fetching the third-party sources failed."
+ 
+ # --- build_fingerprint for the build machine: a cross build cannot run its own ---
+ FINGERPRINT="${ZH_HOST_BUILD_FINGERPRINT:-}"
+-- 
+2.43.0
+
