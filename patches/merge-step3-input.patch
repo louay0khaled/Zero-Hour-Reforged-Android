@@ -1,0 +1,1023 @@
+From 4d64b690f94d0199e43e12a033a26c0a4f8c4605 Mon Sep 17 00:00:00 2001
+From: louay0khaled <louay0khaled@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 18:07:04 +0000
+Subject: [PATCH] merge step 3: classic touch input completion (tap orders,
+ pan/box, two-finger camera, waypoint toggle)
+
+---
+ .../Include/GameClient/ClassicTouch.h         | 122 ++++
+ .../Source/Common/System/ControlServer.cpp    |  15 +-
+ .../Source/GameClient/ClassicTouch.cpp        | 631 ++++++++++++++++++
+ .../Source/GameClient/GameClient.cpp          |   3 +
+ .../Source/SdlDevice/GameClient/SdlInput.cpp  |  48 ++
+ .../W3DDevice/GameClient/W3DInGameUI.cpp      |   2 +
+ GeneralsMD/Code/Tests/test_gameengine.cpp     |  44 ++
+ 7 files changed, 863 insertions(+), 2 deletions(-)
+ create mode 100644 GeneralsMD/Code/GameEngine/Include/GameClient/ClassicTouch.h
+ create mode 100644 GeneralsMD/Code/GameEngine/Source/GameClient/ClassicTouch.cpp
+
+diff --git a/GeneralsMD/Code/GameEngine/Include/GameClient/ClassicTouch.h b/GeneralsMD/Code/GameEngine/Include/GameClient/ClassicTouch.h
+new file mode 100644
+index 0000000..98871cb
+--- /dev/null
++++ b/GeneralsMD/Code/GameEngine/Include/GameClient/ClassicTouch.h
+@@ -0,0 +1,122 @@
++/* Command & Conquer Generals Zero Hour - GPL-3.0-or-later */
++
++// ClassicTouch.h: the classic touch scheme (TOUCH_MODE_CLASSIC) — the retail
++// menus and command bar played by touch, MYSOREZ-style.  Fingers become the
++// mouse the desktop game already knows: a tap resolves the way the retail
++// mouse resolves a click (armed command first, then the engine's own
++// context command, then selection), a drag pans the camera with the ground
++// under the finger, a held finger then a drag draws the selection box, a
++// long press is the right button, and two fingers pan, pinch and turn.
++// Everything reaches the game as SdlMouse events, so the message stream
++// sees exactly what a mouse sends; the only other output is the waypoint
++// toggle's MSG_META_BEGIN/END_WAYPOINTS, the Shift key's own messages.
++// Nothing here writes simulation state: orders are the translators' work,
++// as they are for a mouse.
++
++#pragma once
++
++#ifndef CLASSIC_TOUCH_H
++#define CLASSIC_TOUCH_H
++
++#include "Common/MessageStream.h"
++#include "Lib/BaseType.h"
++
++/// The classic scheme's frame work: the two-finger gesture and the pan's
++/// momentum follow the fingers once a frame, as the twin-thumb layer's do
++class ClassicTouchTranslator : public GameMessageTranslator
++{
++public:
++	virtual GameMessageDisposition translateGameMessage( const GameMessage *msg );
++	virtual ~ClassicTouchTranslator() { }
++};
++
++/// Whether the classic scheme is this run's touch scheme
++Bool ClassicTouch_enabled( void );
++
++/// A finger, in the game's pixels, with the event's own time.  Down answers
++/// whether the scheme took it; a taken finger stays with it until it goes up
++Bool ClassicTouch_pointerDown( Int64 id, Int x, Int y, UnsignedInt timeMs );
++void ClassicTouch_pointerMove( Int64 id, Int x, Int y, UnsignedInt timeMs );
++void ClassicTouch_pointerUp( Int64 id, Int x, Int y, UnsignedInt timeMs );
++
++/// The waypoint toggle key, drawn over the world above the command bar
++void ClassicTouch_draw( void );
++
++/// The mouse device the scheme feeds, implemented where the SDL device
++/// lives (SdlInput.cpp): the engine's own code cannot name SdlMouse, and
++/// the events must land in its queue so the mouse pipeline — click and
++/// double-click derivation included — runs exactly as for a real mouse
++void ClassicTouch_feedMove( Int x, Int y, UnsignedInt timeMs );
++void ClassicTouch_feedButton( Bool down, Bool right, Int x, Int y, Int clicks, UnsignedInt timeMs );
++
++//-------------------------------------------------------------------------------------------------
++// The scheme's decisions, kept pure so the tests can pin them
++
++/// What a battlefield tap resolves to
++enum ClassicTapAction
++{
++	CLASSIC_TAP_LEFT_CLICK = 0,		///< select, or fire the armed command
++	CLASSIC_TAP_ORDER_CLICK,			///< the context order (the order button's click)
++	CLASSIC_TAP_RIGHT_CLICK				///< the right button, whichever scheme orders with it
++};
++
++/// What stands under the tap
++enum ClassicTapTarget
++{
++	CLASSIC_TAP_TARGET_NONE = 0,		///< open ground
++	CLASSIC_TAP_TARGET_SELECTABLE,	///< an own selectable with no context command waiting
++	CLASSIC_TAP_TARGET_CONTEXT			///< evaluateContextCommand found a command for it
++};
++
++/** The MYSOREZ tap order: an armed command takes the tap; a context command
++	* (attack, enter, repair...) takes it over selection; an own selectable
++	* with nothing to do is selected; open ground is the move order.  The
++	* order click is the right button where the right button orders and the
++	* left where the left does, so both mouse schemes play the same. */
++inline ClassicTapAction ClassicTouch_resolveTap( Bool armed, Bool hasControllableSelection,
++	ClassicTapTarget target, Bool rightOrders )
++{
++	if( armed )
++		return CLASSIC_TAP_LEFT_CLICK;
++	if( target == CLASSIC_TAP_TARGET_SELECTABLE )
++		return CLASSIC_TAP_LEFT_CLICK;
++	if( !hasControllableSelection )
++		return CLASSIC_TAP_LEFT_CLICK;
++	return rightOrders ? CLASSIC_TAP_RIGHT_CLICK : CLASSIC_TAP_ORDER_CLICK;
++}
++
++/// How a battlefield finger's release reads
++enum ClassicReleaseKind
++{
++	CLASSIC_RELEASE_TAP = 0,			///< quick and still: resolve the tap
++	CLASSIC_RELEASE_LONG_PRESS,		///< held still past the long-press time: the right button
++	CLASSIC_RELEASE_DRAG					///< it travelled: a pan or a box, never a click
++};
++
++inline ClassicReleaseKind ClassicTouch_classifyRelease( UnsignedInt heldMs, Int movedPx, Int slopPx,
++	UnsignedInt longPressMs )
++{
++	if( movedPx > slopPx )
++		return CLASSIC_RELEASE_DRAG;
++	return heldMs >= longPressMs ? CLASSIC_RELEASE_LONG_PRESS : CLASSIC_RELEASE_TAP;
++}
++
++/// Whether this tap is the second of a double tap: soon enough after the
++/// first select tap and near enough to it
++inline Bool ClassicTouch_isDoubleTap( UnsignedInt previousTapMs, Int previousX, Int previousY,
++	UnsignedInt nowMs, Int x, Int y, UnsignedInt windowMs, Int radiusPx )
++{
++	if( previousTapMs == 0 || nowMs - previousTapMs > windowMs )
++		return FALSE;
++	const Int dx = x - previousX, dy = y - previousY;
++	return dx * dx + dy * dy <= radiusPx * radiusPx;
++}
++
++/// The message the waypoint toggle sends for the state it is in: the Shift
++/// key's own pair, so the queueing behind it is the game's, not ours
++inline GameMessage::Type ClassicTouch_waypointMessageFor( Bool currentlyOn )
++{
++	return currentlyOn ? GameMessage::MSG_META_END_WAYPOINTS : GameMessage::MSG_META_BEGIN_WAYPOINTS;
++}
++
++#endif // CLASSIC_TOUCH_H
+diff --git a/GeneralsMD/Code/GameEngine/Source/Common/System/ControlServer.cpp b/GeneralsMD/Code/GameEngine/Source/Common/System/ControlServer.cpp
+index 15864f5..814f545 100644
+--- a/GeneralsMD/Code/GameEngine/Source/Common/System/ControlServer.cpp
++++ b/GeneralsMD/Code/GameEngine/Source/Common/System/ControlServer.cpp
+@@ -59,6 +59,7 @@
+ #include "GameClient/KeyDefs.h"
+ #include "GameClient/DirectStrikeHud.h"
+ #include "GameClient/Shell.h"
++#include "GameClient/ClassicTouch.h"
+ #include "GameClient/TouchControls.h"
+ #include "GameClient/View.h"
+ #include "GameClient/WindowLayout.h"
+@@ -1569,6 +1570,12 @@ static Bool drillDown( DrillFinger &finger, Int id, Int x, Int y, Bool *taken )
+ 	finger.timed = FALSE;
+ 	finger.releaseAt = 0;
+ 	*taken = FALSE;
++	// the classic scheme takes every drill finger itself, as it takes SDL's
++	if (ClassicTouch_enabled())
++	{
++		*taken = ClassicTouch_pointerDown( id, x, y, Clock_Milliseconds() );
++		return FALSE;
++	}
+ 	if (theDrillMouseDown)
+ 	{
+ 		*taken = TouchControls_pointerDown( id, x, y );
+@@ -1585,7 +1592,9 @@ static Bool drillDown( DrillFinger &finger, Int id, Int x, Int y, Bool *taken )
+ 
+ static void drillMove( DrillFinger &finger, Int x, Int y )
+ {
+-	if (isDrillMouse( finger ))
++	if (ClassicTouch_enabled())
++		ClassicTouch_pointerMove( finger.id, x, y, Clock_Milliseconds() );
++	else if (isDrillMouse( finger ))
+ 	{
+ 		if (TheMouse)
+ 			TheMouse->setPosition( x, y );
+@@ -1607,7 +1616,9 @@ static void drillMove( DrillFinger &finger, Int x, Int y )
+ 
+ static void drillUp( DrillFinger &finger )
+ {
+-	if (isDrillMouse( finger ))
++	if (ClassicTouch_enabled())
++		ClassicTouch_pointerUp( finger.id, finger.at.x, finger.at.y, Clock_Milliseconds() );
++	else if (isDrillMouse( finger ))
+ 	{
+ 		if (TheMouse)
+ 			TheMouse->setPosition( finger.at.x, finger.at.y );
+diff --git a/GeneralsMD/Code/GameEngine/Source/GameClient/ClassicTouch.cpp b/GeneralsMD/Code/GameEngine/Source/GameClient/ClassicTouch.cpp
+new file mode 100644
+index 0000000..ac46b32
+--- /dev/null
++++ b/GeneralsMD/Code/GameEngine/Source/GameClient/ClassicTouch.cpp
+@@ -0,0 +1,631 @@
++/* Command & Conquer Generals Zero Hour - GPL-3.0-or-later */
++
++// ClassicTouch.cpp: see ClassicTouch.h.
++//
++// One finger on the map is buffered until it says what it is — a tap, a
++// long press, a pan, or a held finger's selection box — because the retail
++// mouse reads a left drag as a box, and a phone drag has to be the camera.
++// A finger on a window, and a finger while a command is armed or a building
++// is being placed, goes straight to the mouse: windows, placement rotation
++// and the attack circle already know what a held button means.  Two map
++// fingers are the camera gesture and take the first finger's press with
++// them, forgotten the way the twin-thumb layer forgets it.
++
++#include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
++
++#include "Common/GlobalData.h"
++#include "Common/MessageStream.h"
++#include "Common/Player.h"
++#include "Common/PlayerList.h"
++#include "GameClient/ClassicTouch.h"
++#include "GameClient/CommandXlat.h"
++#include "GameClient/ControlBar.h"
++#include "GameClient/Display.h"
++#include "GameClient/DisplayString.h"
++#include "GameClient/DisplayStringManager.h"
++#include "GameClient/Drawable.h"
++#include "GameClient/GameClient.h"
++#include "GameClient/GameFont.h"
++#include "GameClient/GameWindowManager.h"
++#include "GameClient/InGameUI.h"
++#include "GameClient/SelectionInfo.h"
++#include "GameClient/SelectionXlat.h"
++#include "GameClient/TouchUI.h"
++#include "GameClient/View.h"
++#include "GameLogic/GameLogic.h"
++#include "Lib/Clock.h"
++
++#include <math.h>
++
++namespace {
++
++const UnsignedInt HOLD_MS = 250;			///< held this long still, a drag is the selection box
++const UnsignedInt LONG_PRESS_MS = 500;	///< held this long still, the release is the right button
++const UnsignedInt DOUBLE_TAP_MS = 400;	///< a second select tap this soon is a double tap
++const Real SLOP_DP = 8.0f;						///< the tap slop, TouchUI's own
++const Real DOUBLE_TAP_DP = 24.0f;
++const Real BUTTON_DP = 56.0f;					///< the waypoint key, a touch target
++const Real BUTTON_MARGIN_DP = 12.0f;
++const Real MOMENTUM_DECAY = 3.0f;			///< per second: the pan's coast dies away
++const Real MOMENTUM_MIN = 40.0f;			///< world units a second: slower is stopped
++
++Int px( Real dp )
++{
++	return REAL_TO_INT( dp * TouchUI_pixelsPerDp() );
++}
++
++Bool matchShown( void )
++{
++	if( !ClassicTouch_enabled() )
++		return FALSE;
++	if( TheGameLogic == NULL || !TheGameLogic->isInGame() || TheGameLogic->isInShellGame() )
++		return FALSE;
++	return TheDisplay != NULL && TheDisplay->getHeight() > 0;
++}
++
++Bool inputLive( void )
++{
++	if( !matchShown() )
++		return FALSE;
++	if( TheInGameUI == NULL || !TheInGameUI->getInputEnabled() || TheInGameUI->isQuitMenuVisible() )
++		return FALSE;
++	return TheTacticalView != NULL && ThePlayerList != NULL && ThePlayerList->getLocalPlayer() != NULL;
++}
++
++Bool armed( void )
++{
++	return TheInGameUI != NULL && (TheInGameUI->getGUICommand() != NULL
++		|| TheInGameUI->isOrderKeyArmed() || TheInGameUI->isInForceAttackMode()
++		|| TheInGameUI->getPendingPlaceType() != NULL || TheInGameUI->isSignalArmed());
++}
++
++//-------------------------------------------------------------------------------------------------
++// the mouse the fingers feed
++
++void mouseMove( Int x, Int y, UnsignedInt timeMs )
++{
++	ClassicTouch_feedMove( x, y, timeMs );
++}
++
++void mouseButton( Bool down, Bool right, Int x, Int y, Int clicks, UnsignedInt timeMs )
++{
++	ClassicTouch_feedButton( down, right, x, y, clicks, timeMs );
++}
++
++/// a click pair at one point: down and up a millisecond apart, so the
++/// stream's own click test reads it as the click it is
++void clickPair( Bool right, Int x, Int y, Int clicks, UnsignedInt timeMs )
++{
++	mouseMove( x, y, timeMs );
++	mouseButton( TRUE, right, x, y, clicks, timeMs );
++	mouseButton( FALSE, right, x, y, clicks, timeMs + 1 );
++}
++
++//-------------------------------------------------------------------------------------------------
++// fingers
++
++enum FingerKind { FINGER_NONE = 0, FINGER_GUI, FINGER_LIVE, FINGER_BATTLE, FINGER_BUTTON, FINGER_GESTURE, FINGER_IGNORED };
++enum FingerPhase { PHASE_UNDECIDED = 0, PHASE_PAN, PHASE_BOX };
++
++struct Finger
++{
++	Int64 id;
++	FingerKind kind;
++	FingerPhase phase;
++	ICoord2D downAt;
++	ICoord2D at;
++	UnsignedInt downTime;
++	Bool holdArmed;			///< held still past HOLD_MS: a drag now is the box
++};
++
++const Int MAX_FINGERS = 4;
++Finger theFingers[ MAX_FINGERS ];
++Int theFingerCount = 0;
++
++Finger *fingerOf( Int64 id )
++{
++	for( Int i = 0; i < theFingerCount; ++i )
++		if( theFingers[ i ].id == id )
++			return &theFingers[ i ];
++	return NULL;
++}
++
++void dropFinger( Finger *finger )
++{
++	*finger = theFingers[ --theFingerCount ];
++}
++
++Int battleFingers( void )
++{
++	Int count = 0;
++	for( Int i = 0; i < theFingerCount; ++i )
++		if( theFingers[ i ].kind == FINGER_BATTLE || theFingers[ i ].kind == FINGER_GESTURE )
++			++count;
++	return count;
++}
++
++Finger *primaryBattleFinger( void )
++{
++	for( Int i = 0; i < theFingerCount; ++i )
++		if( theFingers[ i ].kind == FINGER_BATTLE )
++			return &theFingers[ i ];
++	return NULL;
++}
++
++Int movedPx( const Finger &finger )
++{
++	const Int dx = finger.at.x - finger.downAt.x, dy = finger.at.y - finger.downAt.y;
++	return REAL_TO_INT( sqrtf( (Real)(dx * dx + dy * dy) ) );
++}
++
++//-------------------------------------------------------------------------------------------------
++// the camera: one finger's pan, two fingers' gesture, and the coast after
++
++Coord3D thePanGround;				///< the ground the pan's finger started on
++Coord3D thePanCamera;				///< the camera when the pan started
++Bool thePanGroundFound = FALSE;
++Coord3D thePanVelocity;			///< world units a second, for the coast
++Coord3D thePanLastCamera;
++UnsignedInt thePanLastTime = 0;
++Bool theCoasting = FALSE;
++
++void beginPan( const Finger &finger )
++{
++	thePanGroundFound = TheTacticalView->screenToTerrain( &finger.at, &thePanGround );
++	TheTacticalView->getPosition( &thePanCamera );
++	thePanLastCamera = thePanCamera;
++	thePanLastTime = Clock_Milliseconds();
++	thePanVelocity.zero();
++	theCoasting = FALSE;
++}
++
++/// the ground stays under the finger: the camera slides by the ground's
++/// travel since the pan began, scaled by the Map Drag Speed option
++void followPan( const Finger &finger )
++{
++	if( !thePanGroundFound )
++		return;
++	Coord3D ground;
++	if( !TheTacticalView->screenToTerrain( &finger.at, &ground ) )
++		return;
++	Coord3D position;
++	TheTacticalView->getPosition( &position );
++	const Real speed = TheGlobalData->m_touchDragSpeed / 100.0f;
++	position.x = thePanCamera.x + (position.x + thePanGround.x - ground.x - thePanCamera.x) * speed;
++	position.y = thePanCamera.y + (position.y + thePanGround.y - ground.y - thePanCamera.y) * speed;
++	TheTacticalView->lookAt( &position );
++
++	const UnsignedInt now = Clock_Milliseconds();
++	if( now > thePanLastTime )
++	{
++		const Real seconds = (now - thePanLastTime) / 1000.0f;
++		thePanVelocity.x = (position.x - thePanLastCamera.x) / seconds;
++		thePanVelocity.y = (position.y - thePanLastCamera.y) / seconds;
++		thePanVelocity.z = 0.0f;
++		thePanLastCamera = position;
++		thePanLastTime = now;
++	}
++}
++
++void coastPan( void )
++{
++	if( !theCoasting )
++		return;
++	const UnsignedInt now = Clock_Milliseconds();
++	const Real seconds = min( 100u, now - thePanLastTime ) / 1000.0f;
++	thePanLastTime = now;
++	if( seconds <= 0.0f )
++		return;
++	Coord3D position;
++	TheTacticalView->getPosition( &position );
++	position.x += thePanVelocity.x * seconds;
++	position.y += thePanVelocity.y * seconds;
++	TheTacticalView->lookAt( &position );
++	const Real keep = expf( -MOMENTUM_DECAY * seconds );
++	thePanVelocity.x *= keep;
++	thePanVelocity.y *= keep;
++	if( fabsf( thePanVelocity.x ) < MOMENTUM_MIN && fabsf( thePanVelocity.y ) < MOMENTUM_MIN )
++		theCoasting = FALSE;
++}
++
++// the two-finger gesture: the ground under the midpoint stays under it,
++// the height follows the spread, the heading follows the pair's turn
++Bool theGestureOn = FALSE;
++Real theGestureSpread = 0.0f;
++Real theGestureHeight = 0.0f;
++Real theGestureAngle = 0.0f;
++Real theGesturePairAngle = 0.0f;
++Coord3D theGestureCamera;
++Coord3D theGestureGround;
++Bool theGestureGroundFound = FALSE;
++
++Finger *gestureFinger( Int which )
++{
++	for( Int i = 0; i < theFingerCount; ++i )
++		if( theFingers[ i ].kind == FINGER_GESTURE && which-- == 0 )
++			return &theFingers[ i ];
++	return NULL;
++}
++
++ICoord2D gestureMidpoint( void )
++{
++	const Finger *a = gestureFinger( 0 ), *b = gestureFinger( 1 );
++	ICoord2D mid;
++	mid.x = (a->at.x + b->at.x) / 2;
++	mid.y = (a->at.y + b->at.y) / 2;
++	return mid;
++}
++
++Real gestureSpread( void )
++{
++	const Finger *a = gestureFinger( 0 ), *b = gestureFinger( 1 );
++	const Real dx = (Real)(a->at.x - b->at.x), dy = (Real)(a->at.y - b->at.y);
++	return sqrtf( dx * dx + dy * dy );
++}
++
++Real gesturePairAngle( void )
++{
++	const Finger *a = gestureFinger( 0 ), *b = gestureFinger( 1 );
++	return atan2f( (Real)(b->at.y - a->at.y), (Real)(b->at.x - a->at.x) );
++}
++
++/// the selection box a held finger was drawing goes with the gesture: the
++/// press is forgotten as if it never came, the twin-thumb layer's own way
++void forgetBoxPress( void )
++{
++	TheSelectionTranslator->setLeftMouseButton( FALSE );
++	TheSelectionTranslator->setDragSelecting( FALSE );
++	TheInGameUI->setSelecting( FALSE );
++	TheInGameUI->endAreaSelectHint( NULL );
++	TheTacticalView->setMouseLock( FALSE );
++}
++
++void startGesture( void )
++{
++	for( Int i = 0; i < theFingerCount; ++i )
++	{
++		Finger &finger = theFingers[ i ];
++		if( finger.kind != FINGER_BATTLE )
++			continue;
++		if( finger.phase == PHASE_BOX )
++			forgetBoxPress();
++		finger.kind = FINGER_GESTURE;
++		finger.phase = PHASE_UNDECIDED;
++	}
++	theGestureOn = TRUE;
++	theCoasting = FALSE;
++	theGestureSpread = gestureSpread();
++	theGestureHeight = TheTacticalView->getHeightAboveGround();
++	theGestureAngle = TheTacticalView->getAngle();
++	theGesturePairAngle = gesturePairAngle();
++	TheTacticalView->getPosition( &theGestureCamera );
++	const ICoord2D mid = gestureMidpoint();
++	theGestureGroundFound = TheTacticalView->screenToTerrain( &mid, &theGestureGround );
++}
++
++void followGesture( void )
++{
++	const Real spread = gestureSpread();
++	if( theGestureSpread > 0.0f && spread > 0.0f )
++		TheTacticalView->setHeightAboveGround( theGestureHeight * theGestureSpread / spread );
++
++	Real turn = gesturePairAngle() - theGesturePairAngle;
++	while( turn > PI ) turn -= 2.0f * PI;
++	while( turn < -PI ) turn += 2.0f * PI;
++	TheTacticalView->setAngle( theGestureAngle + turn );
++
++	if( !theGestureGroundFound )
++		return;
++	const ICoord2D mid = gestureMidpoint();
++	Coord3D ground;
++	if( !TheTacticalView->screenToTerrain( &mid, &ground ) )
++		return;
++	Coord3D position;
++	TheTacticalView->getPosition( &position );
++	const Real speed = TheGlobalData->m_touchDragSpeed / 100.0f;
++	position.x = theGestureCamera.x + (position.x + theGestureGround.x - ground.x - theGestureCamera.x) * speed;
++	position.y = theGestureCamera.y + (position.y + theGestureGround.y - ground.y - theGestureCamera.y) * speed;
++	TheTacticalView->lookAt( &position );
++}
++
++//-------------------------------------------------------------------------------------------------
++// the waypoint key
++
++IRegion2D waypointButtonRect( void )
++{
++	const Int size = px( BUTTON_DP ), margin = px( BUTTON_MARGIN_DP );
++	Int right = TheDisplay->getWidth() - margin;
++	Int bottom = TheDisplay->getHeight() - margin;
++	if( TheControlBar != NULL && TheControlBar->getMasterParent() != NULL )
++	{
++		Int barX = 0, barY = 0, barW = 0, barH = 0;
++		TheControlBar->getMasterParent()->winGetScreenPosition( &barX, &barY );
++		TheControlBar->getMasterParent()->winGetSize( &barW, &barH );
++		if( barH > 0 )
++			bottom = barY - margin;		///< just above the bar, clear of its buttons
++	}
++	IRegion2D rect;
++	rect.lo.x = right - size;
++	rect.lo.y = bottom - size;
++	rect.hi.x = right;
++	rect.hi.y = bottom;
++	return rect;
++}
++
++Bool inside( const IRegion2D &rect, Int x, Int y )
++{
++	return x >= rect.lo.x && x < rect.hi.x && y >= rect.lo.y && y < rect.hi.y;
++}
++
++void toggleWaypoints( void )
++{
++	if( TheMessageStream == NULL || TheInGameUI == NULL )
++		return;
++	TheMessageStream->appendMessage( ClassicTouch_waypointMessageFor( TheInGameUI->isInWaypointMode() ) );
++}
++
++//-------------------------------------------------------------------------------------------------
++// tap resolution
++
++UnsignedInt theLastSelectTapMs = 0;
++ICoord2D theLastSelectTapAt;
++
++ClassicTapTarget tapTargetAt( Int x, Int y, Bool hasControllableSelection )
++{
++	ICoord2D point;
++	point.x = x;
++	point.y = y;
++	Drawable *picked = TheTacticalView->pickDrawable( &point, FALSE,
++		(PickType)getPickTypesForContext( FALSE ) );
++	if( picked == NULL )
++		return CLASSIC_TAP_TARGET_NONE;
++	if( hasControllableSelection
++			&& TheGameClient->evaluateContextCommand( picked, picked->getPosition(),
++				CommandTranslator::EVALUATE_ONLY ) != GameMessage::MSG_INVALID )
++		return CLASSIC_TAP_TARGET_CONTEXT;
++	Object *object = picked->getObject();
++	if( object != NULL && object->isLocallyControlled() && picked->isSelectable() )
++		return CLASSIC_TAP_TARGET_SELECTABLE;
++	return hasControllableSelection ? CLASSIC_TAP_TARGET_CONTEXT : CLASSIC_TAP_TARGET_NONE;
++}
++
++void resolveTap( Int x, Int y, UnsignedInt timeMs )
++{
++	const Bool hasControllable = TheInGameUI->areSelectedObjectsControllable();
++	const ClassicTapAction action = ClassicTouch_resolveTap( armed(), hasControllable,
++		tapTargetAt( x, y, hasControllable ), TheGlobalData->rightButtonOrders() );
++	switch( action )
++	{
++		case CLASSIC_TAP_LEFT_CLICK:
++		{
++			const Bool again = ClassicTouch_isDoubleTap( theLastSelectTapMs,
++				theLastSelectTapAt.x, theLastSelectTapAt.y, timeMs, x, y, DOUBLE_TAP_MS, px( DOUBLE_TAP_DP ) );
++			clickPair( FALSE, x, y, again ? 2 : 1, timeMs );
++			theLastSelectTapMs = again ? 0 : timeMs;	///< a third tap starts a new pair
++			theLastSelectTapAt.x = x;
++			theLastSelectTapAt.y = y;
++			break;
++		}
++		case CLASSIC_TAP_ORDER_CLICK:
++			clickPair( FALSE, x, y, 1, timeMs );
++			theLastSelectTapMs = 0;
++			break;
++		case CLASSIC_TAP_RIGHT_CLICK:
++			clickPair( TRUE, x, y, 1, timeMs );
++			theLastSelectTapMs = 0;
++			break;
++	}
++}
++
++}  // namespace
++
++//-------------------------------------------------------------------------------------------------
++
++Bool ClassicTouch_enabled( void )
++{
++	return TheGlobalData != NULL && TheGlobalData->m_touchMode == TOUCH_MODE_CLASSIC;
++}
++
++Bool ClassicTouch_pointerDown( Int64 id, Int x, Int y, UnsignedInt timeMs )
++{
++	if( !ClassicTouch_enabled() || fingerOf( id ) != NULL || theFingerCount >= MAX_FINGERS )
++		return FALSE;
++	if( !inputLive() )
++	{
++		// menus and the shell: the finger is the mouse it always was
++		mouseMove( x, y, timeMs );
++		mouseButton( TRUE, FALSE, x, y, 1, timeMs );
++		Finger &finger = theFingers[ theFingerCount++ ];
++		finger.id = id;
++		finger.kind = FINGER_GUI;
++		finger.phase = PHASE_UNDECIDED;
++		finger.downAt.x = x; finger.downAt.y = y;
++		finger.at = finger.downAt;
++		finger.downTime = timeMs;
++		finger.holdArmed = FALSE;
++		return TRUE;
++	}
++
++	Finger &finger = theFingers[ theFingerCount++ ];
++	finger.id = id;
++	finger.phase = PHASE_UNDECIDED;
++	finger.downAt.x = x; finger.downAt.y = y;
++	finger.at = finger.downAt;
++	finger.downTime = timeMs;
++	finger.holdArmed = FALSE;
++	theCoasting = FALSE;
++	mouseMove( x, y, timeMs );	///< the cursor, the ghost and the hints track the finger
++
++	if( inside( waypointButtonRect(), x, y ) )
++	{
++		finger.kind = FINGER_BUTTON;
++		return TRUE;
++	}
++
++	if( TheWindowManager->getWindowUnderCursor( x, y ) != NULL || armed() )
++	{
++		// a window, a placement or an armed command: the press goes to the
++		// mouse now, and the window system, the placement anchor and the
++		// attack circle do what they do for a held button
++		finger.kind = armed() && TheWindowManager->getWindowUnderCursor( x, y ) == NULL
++			? FINGER_LIVE : FINGER_GUI;
++		mouseButton( TRUE, FALSE, x, y, 1, timeMs );
++		return TRUE;
++	}
++
++	finger.kind = FINGER_BATTLE;
++	if( battleFingers() >= 2 )
++		startGesture();
++	return TRUE;
++}
++
++void ClassicTouch_pointerMove( Int64 id, Int x, Int y, UnsignedInt timeMs )
++{
++	Finger *finger = fingerOf( id );
++	if( finger == NULL )
++		return;
++	finger->at.x = x;
++	finger->at.y = y;
++	mouseMove( x, y, timeMs );
++
++	switch( finger->kind )
++	{
++		case FINGER_BATTLE:
++		{
++			if( finger->phase == PHASE_UNDECIDED )
++			{
++				if( !finger->holdArmed && timeMs - finger->downTime >= HOLD_MS
++						&& movedPx( *finger ) <= px( SLOP_DP ) )
++					finger->holdArmed = TRUE;
++				if( movedPx( *finger ) > px( SLOP_DP ) )
++				{
++					if( finger->holdArmed )
++					{
++						finger->phase = PHASE_BOX;
++						mouseButton( TRUE, FALSE, finger->downAt.x, finger->downAt.y, 1, timeMs );
++					}
++					else
++					{
++						finger->phase = PHASE_PAN;
++						beginPan( *finger );
++					}
++				}
++			}
++			break;
++		}
++		default:
++			break;	///< GUI and live fingers already fed the mouse their move; the gesture follows on the tick
++	}
++}
++
++void ClassicTouch_pointerUp( Int64 id, Int x, Int y, UnsignedInt timeMs )
++{
++	Finger *finger = fingerOf( id );
++	if( finger == NULL )
++		return;
++	finger->at.x = x;
++	finger->at.y = y;
++	const Finger done = *finger;
++	dropFinger( finger );
++
++	switch( done.kind )
++	{
++		case FINGER_GUI:
++		case FINGER_LIVE:
++			mouseMove( x, y, timeMs );
++			mouseButton( FALSE, FALSE, x, y, 1, timeMs );
++			break;
++
++		case FINGER_BUTTON:
++			if( inside( waypointButtonRect(), x, y ) )
++				toggleWaypoints();
++			break;
++
++		case FINGER_GESTURE:
++			theGestureOn = FALSE;	///< the finger left behind is spent until it lifts
++			for( Int i = 0; i < theFingerCount; ++i )
++				if( theFingers[ i ].kind == FINGER_GESTURE )
++					theFingers[ i ].kind = FINGER_IGNORED;
++			break;
++
++		case FINGER_BATTLE:
++		{
++			if( done.phase == PHASE_BOX )
++			{
++				mouseMove( x, y, timeMs );
++				mouseButton( FALSE, FALSE, x, y, 1, timeMs );
++				theLastSelectTapMs = 0;
++				break;
++			}
++			if( done.phase == PHASE_PAN )
++			{
++				theCoasting = TRUE;	///< the coast picks up the pan's last velocity
++				thePanLastTime = Clock_Milliseconds();
++				theLastSelectTapMs = 0;
++				break;
++			}
++			const ClassicReleaseKind release = ClassicTouch_classifyRelease(
++				timeMs - done.downTime, movedPx( done ), px( SLOP_DP ), LONG_PRESS_MS );
++			if( release == CLASSIC_RELEASE_LONG_PRESS )
++			{
++				clickPair( TRUE, x, y, 1, timeMs );
++				theLastSelectTapMs = 0;
++			}
++			else if( release == CLASSIC_RELEASE_TAP )
++				resolveTap( x, y, timeMs );
++			else
++				theLastSelectTapMs = 0;	///< a drag too short to pan: no click at all
++			break;
++		}
++
++		default:
++			break;
++	}
++}
++
++//-------------------------------------------------------------------------------------------------
++
++GameMessageDisposition ClassicTouchTranslator::translateGameMessage( const GameMessage *msg )
++{
++	if( !ClassicTouch_enabled() )
++		return KEEP_MESSAGE;
++
++	if( msg->getType() == GameMessage::MSG_FRAME_TICK && inputLive() )
++	{
++		if( theGestureOn )
++			followGesture();
++		else
++		{
++			Finger *finger = primaryBattleFinger();
++			if( finger != NULL && finger->phase == PHASE_PAN )
++				followPan( *finger );
++			else
++				coastPan();
++		}
++	}
++	return KEEP_MESSAGE;
++}
++
++//-------------------------------------------------------------------------------------------------
++
++void ClassicTouch_draw( void )
++{
++	if( !matchShown() || TheInGameUI == NULL )
++		return;
++	const IRegion2D rect = waypointButtonRect();
++	const Bool on = TheInGameUI->isInWaypointMode();
++	const Color plate = on ? GameMakeColor( 24, 96, 48, 220 ) : GameMakeColor( 16, 20, 24, 200 );
++	TheDisplay->drawFillRect( rect.lo.x, rect.lo.y, rect.hi.x - rect.lo.x, rect.hi.y - rect.lo.y, plate );
++	TheDisplay->drawOpenRect( rect.lo.x, rect.lo.y, rect.hi.x - rect.lo.x, rect.hi.y - rect.lo.y,
++		2.0f, on ? GameMakeColor( 120, 255, 160, 255 ) : GameMakeColor( 150, 160, 170, 255 ) );
++
++	// the plotted route: three points and the line through them
++	const Int cx = (rect.lo.x + rect.hi.x) / 2, cy = (rect.lo.y + rect.hi.y) / 2;
++	const Int step = px( 12.0f ), dot = max( 2, px( 3.0f ) );
++	const Color ink = on ? GameMakeColor( 220, 255, 230, 255 ) : GameMakeColor( 200, 208, 216, 255 );
++	TheDisplay->drawLine( cx - step, cy + step / 2, cx, cy - step / 2, 2.0f, ink );
++	TheDisplay->drawLine( cx, cy - step / 2, cx + step, cy + step / 2, 2.0f, ink );
++	TheDisplay->drawFillRect( cx - step - dot / 2, cy + step / 2 - dot / 2, dot, dot, ink );
++	TheDisplay->drawFillRect( cx - dot / 2, cy - step / 2 - dot / 2, dot, dot, ink );
++	TheDisplay->drawFillRect( cx + step - dot / 2, cy + step / 2 - dot / 2, dot, dot, ink );
++}
+diff --git a/GeneralsMD/Code/GameEngine/Source/GameClient/GameClient.cpp b/GeneralsMD/Code/GameEngine/Source/GameClient/GameClient.cpp
+index e8beb71..0470f0d 100644
+--- a/GeneralsMD/Code/GameEngine/Source/GameClient/GameClient.cpp
++++ b/GeneralsMD/Code/GameEngine/Source/GameClient/GameClient.cpp
+@@ -95,6 +95,7 @@
+ #include "GameClient/View.h"
+ #include "GameClient/VideoPlayer.h"
+ #include "GameClient/WindowXlat.h"
++#include "GameClient/ClassicTouch.h"
+ #include "GameClient/TouchControls.h"
+ #include "GameLogic/FPUControl.h"
+ #include "GameLogic/GameLogic.h"
+@@ -391,6 +392,8 @@ void GameClient::init( void )
+ 		m_translators[ m_numTranslators++ ] =	TheMessageStream->attachTranslator( MSGNEW("GameClientSubsystem") GameConsoleTranslator, 5 );
+ 		// ahead of the windows, so a thumb on a touch control is the control's and not the command bar's
+ 		m_translators[ m_numTranslators++ ] =	TheMessageStream->attachTranslator( MSGNEW("GameClientSubsystem") TouchControlsTranslator, 8 );
++		// the classic scheme's per-frame camera work; the two schemes never run at once
++		m_translators[ m_numTranslators++ ] =	TheMessageStream->attachTranslator( MSGNEW("GameClientSubsystem") ClassicTouchTranslator, 8 );
+ 		m_translators[ m_numTranslators++ ] =	TheMessageStream->attachTranslator( MSGNEW("GameClientSubsystem") WindowTranslator,     10 );
+ 		m_translators[ m_numTranslators++ ] =	TheMessageStream->attachTranslator( MSGNEW("GameClientSubsystem") MetaEventTranslator,	20 );
+ 		m_translators[ m_numTranslators++ ] =	TheMessageStream->attachTranslator( MSGNEW("GameClientSubsystem") HotKeyTranslator,	25 );
+diff --git a/GeneralsMD/Code/GameEngineDevice/Source/SdlDevice/GameClient/SdlInput.cpp b/GeneralsMD/Code/GameEngineDevice/Source/SdlDevice/GameClient/SdlInput.cpp
+index 1914fb1..863c0c3 100644
+--- a/GeneralsMD/Code/GameEngineDevice/Source/SdlDevice/GameClient/SdlInput.cpp
++++ b/GeneralsMD/Code/GameEngineDevice/Source/SdlDevice/GameClient/SdlInput.cpp
+@@ -20,6 +20,7 @@
+ 
+ #include "PreRTS.h"	// This must go first in EVERY cpp file int the GameEngine
+ 
++#include "GameClient/ClassicTouch.h"
+ #include "GameClient/Display.h"
+ #include "GameClient/IMEManagerPosix.h"
+ #include "GameClient/TouchControls.h"
+@@ -84,6 +85,30 @@ void touchFinger( const SDL_TouchFingerEvent &finger, Uint32 type )
+ 		return;
+ 	const Bool down = type == SDL_EVENT_FINGER_DOWN;
+ 	const Bool up = type == SDL_EVENT_FINGER_UP || type == SDL_EVENT_FINGER_CANCELED;
++
++	/* The classic scheme takes every finger itself, the first one included:
++		 SDL's touch-made mouse is swallowed below, and ClassicTouch feeds the
++		 mouse device the events its gestures resolve to. */
++	if (ClassicTouch_enabled())
++	{
++		SDL_Window *window = SdlInput_gameWindow();
++		if (window == NULL)
++			return;
++		Int windowWidth = 0, windowHeight = 0;
++		SDL_GetWindowSize( window, &windowWidth, &windowHeight );
++		Int x, y;
++		SdlInput_toGamePixels( finger.x * windowWidth, finger.y * windowHeight, x, y );
++		const Int64 id = (Int64)finger.fingerID;
++		const UnsignedInt timeMs = milliseconds( finger.timestamp );
++		if (down)
++			ClassicTouch_pointerDown( id, x, y, timeMs );
++		else if (up)
++			ClassicTouch_pointerUp( id, x, y, timeMs );
++		else
++			ClassicTouch_pointerMove( id, x, y, timeMs );
++		return;
++	}
++
+ 	if (theMouseFingerDown && finger.fingerID == theMouseFinger)
+ 	{
+ 		if (up)
+@@ -174,6 +199,23 @@ void SdlInput_resetWheel( void )
+ 	theWheelCarry = 0.0f;
+ }
+ 
++//-------------------------------------------------------------------------------------------------
++// the classic scheme's mouse feed (ClassicTouch.h): its resolved gestures
++// land in the same queue SDL's own mouse events do
++
++void ClassicTouch_feedMove( Int x, Int y, UnsignedInt timeMs )
++{
++	if (SdlMouse::active() != NULL)
++		SdlMouse::active()->addEvent( SdlMouse::EVENT_MOVE, x, y, SdlMouse::BUTTON_LEFT, 0, 0, timeMs );
++}
++
++void ClassicTouch_feedButton( Bool down, Bool right, Int x, Int y, Int clicks, UnsignedInt timeMs )
++{
++	if (SdlMouse::active() != NULL)
++		SdlMouse::active()->addEvent( down ? SdlMouse::EVENT_BUTTON_DOWN : SdlMouse::EVENT_BUTTON_UP,
++			x, y, right ? SdlMouse::BUTTON_RIGHT : SdlMouse::BUTTON_LEFT, clicks, 0, timeMs );
++}
++
+ Bool SdlInput_dispatch( const SDL_Event &event )
+ {
+ 	SdlInput_install();
+@@ -227,6 +269,10 @@ Bool SdlInput_dispatch( const SDL_Event &event )
+ 
+ 		case SDL_EVENT_MOUSE_MOTION:
+ 		{
++			// the classic scheme feeds the mouse itself; SDL's touch-made
++			// mouse would double every finger it already took
++			if (ClassicTouch_enabled() && event.motion.which == SDL_TOUCH_MOUSEID)
++				return TRUE;
+ 			if (SdlMouse::active() == NULL)
+ 				return TRUE;
+ 			Int x, y;
+@@ -238,6 +284,8 @@ Bool SdlInput_dispatch( const SDL_Event &event )
+ 		case SDL_EVENT_MOUSE_BUTTON_DOWN:
+ 		case SDL_EVENT_MOUSE_BUTTON_UP:
+ 		{
++			if (ClassicTouch_enabled() && event.button.which == SDL_TOUCH_MOUSEID)
++				return TRUE;
+ 			SdlMouse::Button button;
+ 			switch (event.button.button)
+ 			{
+diff --git a/GeneralsMD/Code/GameEngineDevice/Source/W3DDevice/GameClient/W3DInGameUI.cpp b/GeneralsMD/Code/GameEngineDevice/Source/W3DDevice/GameClient/W3DInGameUI.cpp
+index 082dfd9..9220d6b 100644
+--- a/GeneralsMD/Code/GameEngineDevice/Source/W3DDevice/GameClient/W3DInGameUI.cpp
++++ b/GeneralsMD/Code/GameEngineDevice/Source/W3DDevice/GameClient/W3DInGameUI.cpp
+@@ -67,6 +67,7 @@
+ #include "GameClient/Mouse.h"
+ #include "GameClient/ObserverCamera.h"
+ #include "GameClient/DirectStrikeHud.h"
++#include "GameClient/ClassicTouch.h"
+ #include "GameClient/TouchControls.h"
+ #include "W3DDevice/GameClient/W3DAssetManager.h"
+ #include "W3DDevice/GameClient/W3DGUICallbacks.h"
+@@ -514,6 +515,7 @@ void W3DInGameUI::recordDraw( void )
+ 	TheDisplay->beginRecording( &m_hudOverlayDraw );
+ 	drawHudOverlay();
+ 	TouchControls_draw();		// over the command bar's windows too: a thumb's key may not hide under a panel
++	ClassicTouch_draw();		// the waypoint key; the schemes never draw at once
+ 	TheDisplay->endRecording();
+ }
+ 
+diff --git a/GeneralsMD/Code/Tests/test_gameengine.cpp b/GeneralsMD/Code/Tests/test_gameengine.cpp
+index 4bad633..6fff434 100644
+--- a/GeneralsMD/Code/Tests/test_gameengine.cpp
++++ b/GeneralsMD/Code/Tests/test_gameengine.cpp
+@@ -142,6 +142,7 @@ static int GetSystemMetrics( int which )
+ #include "Common/OptionsCatalog.h"
+ #include "GameClient/TouchUI.h"
+ #include "GameClient/TouchBox.h"
++#include "GameClient/ClassicTouch.h"
+ #include "GameClient/TouchControls.h"
+ #include "Platform/WaterScreenReflection.h"
+ #include "Common/SubsystemInterface.h"
+@@ -12289,6 +12290,49 @@ TEST(android_defaults_to_the_classic_touch_scheme)
+ 	TheWritableGlobalData = saved;
+ }
+ 
++TEST(classic_tap_resolution_follows_the_mysorez_order)
++{
++	// an armed command takes every tap, whatever stands under it
++	CHECK_EQ( ClassicTouch_resolveTap( TRUE, FALSE, CLASSIC_TAP_TARGET_NONE, TRUE ), CLASSIC_TAP_LEFT_CLICK );
++	CHECK_EQ( ClassicTouch_resolveTap( TRUE, TRUE, CLASSIC_TAP_TARGET_CONTEXT, FALSE ), CLASSIC_TAP_LEFT_CLICK );
++	// an own selectable with no context command is selected
++	CHECK_EQ( ClassicTouch_resolveTap( FALSE, TRUE, CLASSIC_TAP_TARGET_SELECTABLE, TRUE ), CLASSIC_TAP_LEFT_CLICK );
++	CHECK_EQ( ClassicTouch_resolveTap( FALSE, FALSE, CLASSIC_TAP_TARGET_SELECTABLE, FALSE ), CLASSIC_TAP_LEFT_CLICK );
++	// a context command (attack, enter, repair) orders, on the button that orders
++	CHECK_EQ( ClassicTouch_resolveTap( FALSE, TRUE, CLASSIC_TAP_TARGET_CONTEXT, TRUE ), CLASSIC_TAP_RIGHT_CLICK );
++	CHECK_EQ( ClassicTouch_resolveTap( FALSE, TRUE, CLASSIC_TAP_TARGET_CONTEXT, FALSE ), CLASSIC_TAP_ORDER_CLICK );
++	// open ground is the move order with a selection, a plain click without one
++	CHECK_EQ( ClassicTouch_resolveTap( FALSE, TRUE, CLASSIC_TAP_TARGET_NONE, TRUE ), CLASSIC_TAP_RIGHT_CLICK );
++	CHECK_EQ( ClassicTouch_resolveTap( FALSE, TRUE, CLASSIC_TAP_TARGET_NONE, FALSE ), CLASSIC_TAP_ORDER_CLICK );
++	CHECK_EQ( ClassicTouch_resolveTap( FALSE, FALSE, CLASSIC_TAP_TARGET_NONE, TRUE ), CLASSIC_TAP_LEFT_CLICK );
++	CHECK_EQ( ClassicTouch_resolveTap( FALSE, FALSE, CLASSIC_TAP_TARGET_CONTEXT, TRUE ), CLASSIC_TAP_LEFT_CLICK );
++}
++
++TEST(classic_release_classification_and_double_tap)
++{
++	CHECK_EQ( ClassicTouch_classifyRelease( 100, 2, 8, 500 ), CLASSIC_RELEASE_TAP );
++	CHECK_EQ( ClassicTouch_classifyRelease( 499, 0, 8, 500 ), CLASSIC_RELEASE_TAP );
++	CHECK_EQ( ClassicTouch_classifyRelease( 500, 0, 8, 500 ), CLASSIC_RELEASE_LONG_PRESS );
++	CHECK_EQ( ClassicTouch_classifyRelease( 900, 8, 8, 500 ), CLASSIC_RELEASE_LONG_PRESS );
++	CHECK_EQ( ClassicTouch_classifyRelease( 100, 9, 8, 500 ), CLASSIC_RELEASE_DRAG );
++	CHECK_EQ( ClassicTouch_classifyRelease( 900, 40, 8, 500 ), CLASSIC_RELEASE_DRAG );
++
++	CHECK( ClassicTouch_isDoubleTap( 1000, 100, 100, 1300, 110, 105, 400, 24 ) );
++	CHECK( !ClassicTouch_isDoubleTap( 1000, 100, 100, 1401, 100, 100, 400, 24 ) );
++	CHECK( !ClassicTouch_isDoubleTap( 1000, 100, 100, 1200, 200, 100, 400, 24 ) );
++	CHECK( !ClassicTouch_isDoubleTap( 0, 100, 100, 1200, 100, 100, 400, 24 ) );
++}
++
++TEST(waypoint_toggle_sends_the_shift_keys_own_messages)
++{
++	Bool on = FALSE;
++	CHECK_EQ( ClassicTouch_waypointMessageFor( on ), GameMessage::MSG_META_BEGIN_WAYPOINTS );
++	on = TRUE;	///< the toggle stays on until it is cancelled
++	CHECK_EQ( ClassicTouch_waypointMessageFor( on ), GameMessage::MSG_META_END_WAYPOINTS );
++	on = FALSE;
++	CHECK_EQ( ClassicTouch_waypointMessageFor( on ), GameMessage::MSG_META_BEGIN_WAYPOINTS );
++}
++
+ /** The touch layer's arithmetic: a dp is the screen height over 460.8, never rounds a real size to
+ 	 nothing, a font's points are three quarters of its em, and a layout's touch master is the same
+ 	 name with Touch before .wnd. */
+-- 
+2.43.0
+

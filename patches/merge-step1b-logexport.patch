@@ -1,0 +1,253 @@
+diff --git a/GeneralsMD/Android/app/src/main/AndroidManifest.xml b/GeneralsMD/Android/app/src/main/AndroidManifest.xml
+index 224bfc5..f91ee93 100644
+--- a/GeneralsMD/Android/app/src/main/AndroidManifest.xml
++++ b/GeneralsMD/Android/app/src/main/AndroidManifest.xml
+@@ -77,6 +77,14 @@
+             android:windowSoftInputMode="adjustNothing|stateHidden"
+             android:exported="true" />
+ 
++        <!-- The logs zip the home screen's send-logs key shares: read-only, one cache file by name,
++             reached only through the share intent's grant. -->
++        <provider
++            android:name="io.github.olcayseygan.zerohourreforged.LogShareProvider"
++            android:authorities="${applicationId}.logshare"
++            android:exported="false"
++            android:grantUriPermissions="true" />
++
+         <!-- stopWithTask: the player swiping the game away ends the match's hold too. -->
+         <service
+             android:name="io.github.olcayseygan.zerohourreforged.MatchKeepAliveService"
+diff --git a/GeneralsMD/Android/app/src/main/java/io/github/olcayseygan/zerohourreforged/LauncherActivity.java b/GeneralsMD/Android/app/src/main/java/io/github/olcayseygan/zerohourreforged/LauncherActivity.java
+index 4923b59..7bee62c 100644
+--- a/GeneralsMD/Android/app/src/main/java/io/github/olcayseygan/zerohourreforged/LauncherActivity.java
++++ b/GeneralsMD/Android/app/src/main/java/io/github/olcayseygan/zerohourreforged/LauncherActivity.java
+@@ -2,12 +2,14 @@ package io.github.olcayseygan.zerohourreforged;
+ 
+ import android.Manifest;
+ import android.app.Activity;
++import android.content.ClipData;
+ import android.content.Intent;
+ import android.content.SharedPreferences;
+ import android.content.pm.PackageInfo;
+ import android.content.pm.PackageInstaller;
+ import android.content.pm.PackageManager;
+ import android.graphics.Insets;
++import android.net.Uri;
+ import android.os.Bundle;
+ import android.text.InputType;
+ import android.view.Gravity;
+@@ -26,8 +28,17 @@ import android.widget.TextView;
+ import org.json.JSONObject;
+ 
+ import java.io.File;
++import java.io.FileInputStream;
++import java.io.FileOutputStream;
++import java.io.IOException;
++import java.text.SimpleDateFormat;
++import java.util.ArrayList;
++import java.util.Date;
+ import java.util.List;
++import java.util.Locale;
+ import java.util.Map;
++import java.util.zip.ZipEntry;
++import java.util.zip.ZipOutputStream;
+ 
+ import org.libsdl.app.R;
+ 
+@@ -492,6 +503,89 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
+             });
+         ((Look.Key) online.getTag()).setEnabled(onlineOpen && server != null);
+         blocks.addView(online, homeRow());
++
++        blocks.addView(homeBlock(getString(R.string.zh_logs_title), getString(R.string.zh_logs_body), null,
++            getString(R.string.zh_logs_send), false, this::sendLogs), homeRow());
++    }
++
++    /**
++     * The logs key: the user data folder's Logs/ and the loose .log/.txt beside it and in the data
++     * root, zipped into the cache folder and handed to the share sheet, so a player can send a
++     * broken run's evidence without hunting folders. Works in every touch scheme: it never starts
++     * the game.
++     */
++    private void sendLogs() {
++        new Thread(() -> {
++            File zip = zipLogs();
++            runOnUiThread(() -> {
++                if (zip == null) {
++                    android.widget.Toast.makeText(this, R.string.zh_logs_none, android.widget.Toast.LENGTH_LONG).show();
++                    return;
++                }
++                Uri uri = Uri.parse("content://" + getPackageName() + ".logshare/" + zip.getName());
++                Intent send = new Intent(Intent.ACTION_SEND)
++                    .setType("application/zip")
++                    .putExtra(Intent.EXTRA_STREAM, uri)
++                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
++                send.setClipData(ClipData.newUri(getContentResolver(), zip.getName(), uri));
++                startActivity(Intent.createChooser(send, getString(R.string.zh_logs_title)));
++            });
++        }, "zh-logs").start();
++    }
++
++    /** The logs zip in the cache folder, or null when there is nothing to send or the write failed. */
++    private File zipLogs() {
++        File userData = new File(root, USER_DATA);
++        List<File> files = new ArrayList<>();
++        collectLogs(new File(userData, "Logs"), files);
++        collectLooseLogs(userData, files);
++        collectLooseLogs(root, files);
++        if (files.isEmpty())
++            return null;
++        String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date());
++        File zip = new File(getCacheDir(), "ZeroHourReforged-logs-" + stamp + ".zip");
++        try (ZipOutputStream out = new ZipOutputStream(new FileOutputStream(zip))) {
++            byte[] buffer = new byte[64 * 1024];
++            for (File file : files) {
++                String entry = file.getAbsolutePath().startsWith(userData.getAbsolutePath())
++                    ? file.getAbsolutePath().substring(userData.getAbsolutePath().length() + 1)
++                    : file.getName();
++                out.putNextEntry(new ZipEntry(entry.replace(File.separatorChar, '/')));
++                try (FileInputStream in = new FileInputStream(file)) {
++                    int read;
++                    while ((read = in.read(buffer)) > 0)
++                        out.write(buffer, 0, read);
++                }
++                out.closeEntry();
++            }
++        } catch (IOException e) {
++            zip.delete();
++            return null;
++        }
++        return zip;
++    }
++
++    private void collectLogs(File folder, List<File> files) {
++        File[] entries = folder.listFiles();
++        if (entries == null)
++            return;
++        for (File entry : entries) {
++            if (entry.isDirectory())
++                collectLogs(entry, files);
++            else if (entry.isFile())
++                files.add(entry);
++        }
++    }
++
++    private void collectLooseLogs(File folder, List<File> files) {
++        File[] entries = folder.listFiles();
++        if (entries == null)
++            return;
++        for (File entry : entries) {
++            String name = entry.getName().toLowerCase(Locale.US);
++            if (entry.isFile() && (name.endsWith(".log") || name.endsWith(".txt")))
++                files.add(entry);
++        }
+     }
+ 
+     private LinearLayout.LayoutParams homeRow() {
+diff --git a/GeneralsMD/Android/app/src/main/java/io/github/olcayseygan/zerohourreforged/LogShareProvider.java b/GeneralsMD/Android/app/src/main/java/io/github/olcayseygan/zerohourreforged/LogShareProvider.java
+new file mode 100644
+index 0000000..a3554e7
+--- /dev/null
++++ b/GeneralsMD/Android/app/src/main/java/io/github/olcayseygan/zerohourreforged/LogShareProvider.java
+@@ -0,0 +1,73 @@
++package io.github.olcayseygan.zerohourreforged;
++
++import android.content.ContentProvider;
++import android.content.ContentValues;
++import android.database.Cursor;
++import android.database.MatrixCursor;
++import android.net.Uri;
++import android.os.ParcelFileDescriptor;
++import android.provider.OpenableColumns;
++
++import java.io.File;
++import java.io.FileNotFoundException;
++
++/**
++ * Serves the one logs zip LauncherActivity's "send logs" key writes into the cache folder, so the
++ * share sheet can hand it to another app. The app carries no AndroidX, so this is the whole
++ * FileProvider: read-only, one folder, no path but a plain file name under it. The manifest
++ * declares it unexported with URI grants; the share intent carries the grant.
++ */
++public class LogShareProvider extends ContentProvider {
++
++    @Override
++    public boolean onCreate() {
++        return true;
++    }
++
++    private File sharedFile(Uri uri) throws FileNotFoundException {
++        String name = uri.getLastPathSegment();
++        if (name == null || name.contains("/") || name.contains("\\") || name.contains(".."))
++            throw new FileNotFoundException(String.valueOf(uri));
++        File file = new File(getContext().getCacheDir(), name);
++        if (!file.isFile())
++            throw new FileNotFoundException(String.valueOf(uri));
++        return file;
++    }
++
++    @Override
++    public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
++        return ParcelFileDescriptor.open(sharedFile(uri), ParcelFileDescriptor.MODE_READ_ONLY);
++    }
++
++    @Override
++    public Cursor query(Uri uri, String[] projection, String selection, String[] selectionArgs, String sortOrder) {
++        MatrixCursor cursor = new MatrixCursor(new String[]{OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE});
++        try {
++            File file = sharedFile(uri);
++            cursor.addRow(new Object[]{file.getName(), file.length()});
++        } catch (FileNotFoundException e) {
++            // an empty answer: the receiver shows the share as unavailable
++        }
++        return cursor;
++    }
++
++    @Override
++    public String getType(Uri uri) {
++        return "application/zip";
++    }
++
++    @Override
++    public Uri insert(Uri uri, ContentValues values) {
++        throw new UnsupportedOperationException();
++    }
++
++    @Override
++    public int update(Uri uri, ContentValues values, String selection, String[] selectionArgs) {
++        throw new UnsupportedOperationException();
++    }
++
++    @Override
++    public int delete(Uri uri, String selection, String[] selectionArgs) {
++        throw new UnsupportedOperationException();
++    }
++}
+diff --git a/GeneralsMD/Android/app/src/main/res/values-ar/zh_strings.xml b/GeneralsMD/Android/app/src/main/res/values-ar/zh_strings.xml
+new file mode 100644
+index 0000000..dc5a51a
+--- /dev/null
++++ b/GeneralsMD/Android/app/src/main/res/values-ar/zh_strings.xml
+@@ -0,0 +1,7 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="zh_logs_title">إرسال السجلات</string>
++    <string name="zh_logs_body">سجلات اللعبة في ملف واحد للمشاركة</string>
++    <string name="zh_logs_send">إرسال</string>
++    <string name="zh_logs_none">لا سجلات بعد: العب مرة ثم أرسلها</string>
++</resources>
+diff --git a/GeneralsMD/Android/app/src/main/res/values/zh_strings.xml b/GeneralsMD/Android/app/src/main/res/values/zh_strings.xml
+index d47841c..899bbd9 100644
+--- a/GeneralsMD/Android/app/src/main/res/values/zh_strings.xml
++++ b/GeneralsMD/Android/app/src/main/res/values/zh_strings.xml
+@@ -84,6 +84,10 @@
+     <string name="zh_online_title">ONLINE</string>
+     <string name="zh_online_modes">Ranked · Rooms · Chat</string>
+     <string name="zh_start">START</string>
++    <string name="zh_logs_title">SEND LOGS</string>
++    <string name="zh_logs_body">The game\'s logs in one file, to share</string>
++    <string name="zh_logs_send">SEND</string>
++    <string name="zh_logs_none">No logs yet: play once, then send them</string>
+     <string name="zh_server">SERVER</string>
+     <string name="zh_servers_title">SERVERS</string>
+     <string name="zh_servers_asking">Asking the servers</string>

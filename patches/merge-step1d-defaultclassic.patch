@@ -1,0 +1,82 @@
+From a77796f360c5dee0cd71e027f06b9a3140402004 Mon Sep 17 00:00:00 2001
+From: louay0khaled <louay0khaled@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 16:36:22 +0000
+Subject: [PATCH] merge step 1d: Android defaults to the classic touch scheme
+
+---
+ .../Code/GameEngine/Include/Common/GlobalData.h |  9 +++++++++
+ .../GameEngine/Source/Common/GlobalData.cpp     |  7 ++++---
+ GeneralsMD/Code/Tests/test_gameengine.cpp       | 17 +++++++++++++++++
+ 3 files changed, 30 insertions(+), 3 deletions(-)
+
+diff --git a/GeneralsMD/Code/GameEngine/Include/Common/GlobalData.h b/GeneralsMD/Code/GameEngine/Include/Common/GlobalData.h
+index e919e0b..ce85541 100644
+--- a/GeneralsMD/Code/GameEngine/Include/Common/GlobalData.h
++++ b/GeneralsMD/Code/GameEngine/Include/Common/GlobalData.h
+@@ -88,6 +88,15 @@ enum { MOUSE_STYLE_CLASSIC = 0, MOUSE_STYLE_REFORGED = 1, MOUSE_STYLE_COUNT = 2
+ /// drag-scroll), played by touch-as-mouse.  The Options.ini key is "TouchMode"; -touch picks it too.
+ enum TouchModeType { TOUCH_MODE_OFF = 0, TOUCH_MODE_TWIN_THUMB = 1, TOUCH_MODE_CLASSIC = 2, TOUCH_MODE_COUNT = 3 };
+ 
++/** The touch scheme a fresh install starts in: a phone plays the classic layout
++	* (the retail bar and menus with touch gestures), anywhere else touch is off
++	* until -touch asks for it.  A free function so the host tests can pin both
++	* answers without an Android build. */
++inline TouchModeType defaultTouchModeForPlatform( Bool onAndroid )
++{
++	return onAndroid ? TOUCH_MODE_CLASSIC : TOUCH_MODE_OFF;
++}
++
+ /** The language the game's words are shown in.  English is the string table EA shipped; every other
+ 	* entry names a translation GameText lays over it.  Speech and video stay what the install has. */
+ enum TextLanguageType
+diff --git a/GeneralsMD/Code/GameEngine/Source/Common/GlobalData.cpp b/GeneralsMD/Code/GameEngine/Source/Common/GlobalData.cpp
+index 53ca817..5126c18 100644
+--- a/GeneralsMD/Code/GameEngine/Source/Common/GlobalData.cpp
++++ b/GeneralsMD/Code/GameEngine/Source/Common/GlobalData.cpp
+@@ -1069,11 +1069,12 @@ GlobalData::GlobalData()
+ 	m_gridKeys = FALSE;
+ 	// the game's own mouse unless the launcher passes -mouse reforged
+ 	m_mouseStyle = MOUSE_STYLE_CLASSIC;
+-	// a phone has no mouse; anywhere else -touch tries them with one
++	// a phone has no mouse; anywhere else -touch tries them with one.  The phone
++	// starts in the classic scheme: the retail bar and menus, played by touch
+ #if defined(__ANDROID__)
+-	setTouchMode( TOUCH_MODE_TWIN_THUMB );
++	setTouchMode( defaultTouchModeForPlatform( TRUE ) );
+ #else
+-	setTouchMode( TOUCH_MODE_OFF );
++	setTouchMode( defaultTouchModeForPlatform( FALSE ) );
+ #endif
+ 	// the lobby's own colours until somebody asks for something else
+ 	m_playerColorScheme = PLAYER_COLORS_ORIGINAL;
+diff --git a/GeneralsMD/Code/Tests/test_gameengine.cpp b/GeneralsMD/Code/Tests/test_gameengine.cpp
+index 750351a..4bad633 100644
+--- a/GeneralsMD/Code/Tests/test_gameengine.cpp
++++ b/GeneralsMD/Code/Tests/test_gameengine.cpp
+@@ -12272,6 +12272,23 @@ TEST(touch_mode_split_and_classic_bar_hold)
+ 	TheWritableGlobalData = saved;
+ }
+ 
++TEST(android_defaults_to_the_classic_touch_scheme)
++{
++	// a fresh phone install plays the classic layout; the twin-thumb scheme
++	// stays one -touch or Options.ini line away, and the desktop stays off
++	CHECK_EQ( defaultTouchModeForPlatform( TRUE ), TOUCH_MODE_CLASSIC );
++	CHECK_EQ( defaultTouchModeForPlatform( FALSE ), TOUCH_MODE_OFF );
++
++	GlobalData *saved = TheWritableGlobalData;
++	TheWritableGlobalData = NEW GlobalData;
++	GlobalData *data = TheWritableGlobalData;
++	data->setTouchMode( defaultTouchModeForPlatform( TRUE ) );
++	CHECK( data->m_touchMode == TOUCH_MODE_CLASSIC && data->m_touchControls );
++	CHECK( TouchUI_enabled() && !TouchControls_enabled() && !TouchUI_touchLayouts() );
++	delete TheWritableGlobalData;
++	TheWritableGlobalData = saved;
++}
++
+ /** The touch layer's arithmetic: a dp is the screen height over 460.8, never rounds a real size to
+ 	 nothing, a font's points are three quarters of its em, and a layout's touch master is the same
+ 	 name with Touch before .wnd. */
+-- 
+2.43.0
+

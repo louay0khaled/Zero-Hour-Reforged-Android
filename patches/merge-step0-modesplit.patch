@@ -1,0 +1,304 @@
+diff --git a/GeneralsMD/Code/GameEngine/Include/Common/GlobalData.h b/GeneralsMD/Code/GameEngine/Include/Common/GlobalData.h
+index 7f0f08c..e919e0b 100644
+--- a/GeneralsMD/Code/GameEngine/Include/Common/GlobalData.h
++++ b/GeneralsMD/Code/GameEngine/Include/Common/GlobalData.h
+@@ -82,6 +82,12 @@ enum { AUTO_SKIRMISH_TEAM_UNSET = -2 };
+ 	* by -mouse, Classic without it.  Client only, and never read by GameLogic. */
+ enum { MOUSE_STYLE_CLASSIC = 0, MOUSE_STYLE_REFORGED = 1, MOUSE_STYLE_COUNT = 2 };
+ 
++/// which touch scheme the phone UI runs (GlobalData::m_touchMode).  OFF is the desktop; TWIN_THUMB is
++/// upstream's twin-thumb layer (TouchControls) over the TouchUI phone menus; CLASSIC is the classic
++/// control bar and classic .wnd menus under the same TouchUI generics (hit growth, font floor,
++/// drag-scroll), played by touch-as-mouse.  The Options.ini key is "TouchMode"; -touch picks it too.
++enum TouchModeType { TOUCH_MODE_OFF = 0, TOUCH_MODE_TWIN_THUMB = 1, TOUCH_MODE_CLASSIC = 2, TOUCH_MODE_COUNT = 3 };
++
+ /** The language the game's words are shown in.  English is the string table EA shipped; every other
+ 	* entry names a translation GameText lays over it.  Speech and video stay what the install has. */
+ enum TextLanguageType
+@@ -423,7 +429,10 @@ public:
+ 	Bool m_gridKeys;							///< "GridKeys": command buttons pressed by where they stand (OptionsCatalog.cpp, client only)
+ 	Int m_mouseStyle;							///< MOUSE_STYLE_CLASSIC or MOUSE_STYLE_REFORGED, set by -mouse only (client only, never GameLogic)
+ 	Bool isClassicMouse() const { return m_mouseStyle == MOUSE_STYLE_CLASSIC; }
+-	Bool m_touchControls;					///< the twin-thumb touch controls (TouchControls.h): on Android, or -touch (client only)
++	Bool m_touchControls;					///< the phone UI master switch: m_touchMode != TOUCH_MODE_OFF, kept in step by setTouchMode (client only)
++	Int m_touchMode;						///< TouchModeType: which touch scheme the phone UI runs (client only)
++	/// the one write path for the touch scheme, so the master switch can never drift from the mode
++	void setTouchMode( Int mode ) { m_touchMode = mode; m_touchControls = mode != TOUCH_MODE_OFF; }
+ 	/// EA's Alternate Mouse Setup for the mouse of this run: each mouse keeps its own box, so Classic's
+ 	/// default (off, the left orders, as 1.04 shipped) and Reforged's (on, the right orders) never move
+ 	/// each other
+diff --git a/GeneralsMD/Code/GameEngine/Include/GameClient/TouchControls.h b/GeneralsMD/Code/GameEngine/Include/GameClient/TouchControls.h
+index f3b2e4a..a403e4d 100644
+--- a/GeneralsMD/Code/GameEngine/Include/GameClient/TouchControls.h
++++ b/GeneralsMD/Code/GameEngine/Include/GameClient/TouchControls.h
+@@ -39,7 +39,8 @@ Bool TouchControls_pointerDown( Int64 id, Int x, Int y );
+ void TouchControls_pointerMove( Int64 id, Int x, Int y );
+ void TouchControls_pointerUp( Int64 id, Int x, Int y );
+ 
+-/// Whether the controls are switched on for this run (Android, or -touch); drawn only in a match
++/// Whether the twin-thumb controls are this run's touch scheme (Android's default, or -touch);
++/// drawn only in a match.  The classic touch scheme leaves them off and plays by touch-as-mouse
+ Bool TouchControls_enabled( void );
+ 
+ /// Where orders land, and where a building being placed stands: the middle of the screen
+diff --git a/GeneralsMD/Code/GameEngine/Include/GameClient/TouchUI.h b/GeneralsMD/Code/GameEngine/Include/GameClient/TouchUI.h
+index 63aa558..c828663 100644
+--- a/GeneralsMD/Code/GameEngine/Include/GameClient/TouchUI.h
++++ b/GeneralsMD/Code/GameEngine/Include/GameClient/TouchUI.h
+@@ -18,9 +18,11 @@
+ 
+ // FILE: TouchUI.h ////////////////////////////////////////////////////////////////////////////////
+ //
+-// The phone's menus: one flag, one unit and the sizes every touch screen is built to (the wrapper's
+-// docs/plans/ANDROID-TOUCH-MENUS.md).  The flag is TheGlobalData->m_touchControls, TRUE on Android
+-// and under -touch on a desktop, so a desktop run shows what the phone shows.  The unit is the dp the
++// The phone's menus: one mode, one unit and the sizes every touch screen is built to (the wrapper's
++// docs/plans/ANDROID-TOUCH-MENUS.md).  The mode is TheGlobalData->m_touchMode (TouchModeType): the
++// twin-thumb scheme on Android by default and under -touch on a desktop, so a desktop run shows what
++// the phone shows; the classic scheme (-touch classic, Options.ini's TouchMode) keeps the classic
++// layouts under the same generics.  The unit is the dp the
+ // in-match touch controls already use, the screen's height over 460.8: 2.34 pixels on a 2400x1080
+ // phone, 3.125 on a 1440 high one, capped at the width over 819.2 so a 4:3 tablet is laid out as wide
+ // as a phone (2.5 pixels on 2048x1536) rather than 614 dp across.  With the flag off nothing here changes a pixel.
+@@ -61,9 +63,14 @@ const Real TOUCH_SIDE_INSET_DP = 36.0f;					///< the least side inset (camera ho
+ const Real TOUCH_TAP_SLOP_DP = 8.0f;						///< a finger that moved less still taps
+ const UnsignedInt TOUCH_LONG_PRESS_MS = 500;		///< a press held this long is a right click
+ 
+-/// the phone UI is on: TheGlobalData->m_touchControls (FALSE before GlobalData exists)
++/// the phone UI is on: a touch scheme is picked (TouchModeType; FALSE before GlobalData exists)
+ Bool TouchUI_enabled( void );
+ 
++/// the twin-thumb scheme's own <Name>Touch.wnd layouts load instead of the classic ones.  The classic
++/// touch scheme keeps the classic .wnd set and only borrows the phone UI's generics (hit growth, font
++/// floor, drag-scroll, long-press), so the layout swap is gated apart from TouchUI_enabled.
++Bool TouchUI_touchLayouts( void );
++
+ /// pixels in one dp on this display, and on a screen that many pixels wide and high
+ Real TouchUI_pixelsPerDp( void );
+ Real TouchUI_pixelsPerDpOn( Int screenWidth, Int screenHeight );
+diff --git a/GeneralsMD/Code/GameEngine/Source/Common/CommandLine.cpp b/GeneralsMD/Code/GameEngine/Source/Common/CommandLine.cpp
+index 90bd32d..390ba5c 100644
+--- a/GeneralsMD/Code/GameEngine/Source/Common/CommandLine.cpp
++++ b/GeneralsMD/Code/GameEngine/Source/Common/CommandLine.cpp
+@@ -2024,14 +2024,26 @@ Int parseMouseStyle(char *args[], int num)
+ 
+ /* -touch: the twin-thumb touch controls Android has by default (TouchControls.h), to try them on a
+ 	 desktop.  The mouse's left button is the first finger there on every build, as SDL's first finger is
+-	 on a phone; -control's touch verbs put more fingers down.  -touch off takes them away on a phone. */
++	 on a phone; -control's touch verbs put more fingers down.  -touch off takes them away on a phone.
++	 -touch classic picks the classic touch scheme instead (TOUCH_MODE_CLASSIC: the classic control bar
++	 and menus under the phone UI's generics); it overrides Options.ini's TouchMode, as the command
++	 line is parsed after the options load. */
+ Int parseTouchControls(char *args[], int num)
+ {
+ 	if (TheWritableGlobalData)
+ 	{
+-		const Bool off = num > 1 && strcasecmp(args[1], "off") == 0;
+-		TheWritableGlobalData->m_touchControls = !off;
+-		return off ? 2 : 1;
++		if (num > 1 && strcasecmp(args[1], "off") == 0)
++		{
++			TheWritableGlobalData->setTouchMode( TOUCH_MODE_OFF );
++			return 2;
++		}
++		if (num > 1 && strcasecmp(args[1], "classic") == 0)
++		{
++			TheWritableGlobalData->setTouchMode( TOUCH_MODE_CLASSIC );
++			return 2;
++		}
++		TheWritableGlobalData->setTouchMode( TOUCH_MODE_TWIN_THUMB );
++		return 1;
+ 	}
+ 	return 1;
+ }
+diff --git a/GeneralsMD/Code/GameEngine/Source/Common/GlobalData.cpp b/GeneralsMD/Code/GameEngine/Source/Common/GlobalData.cpp
+index eb4d3ae..53ca817 100644
+--- a/GeneralsMD/Code/GameEngine/Source/Common/GlobalData.cpp
++++ b/GeneralsMD/Code/GameEngine/Source/Common/GlobalData.cpp
+@@ -1071,9 +1071,9 @@ GlobalData::GlobalData()
+ 	m_mouseStyle = MOUSE_STYLE_CLASSIC;
+ 	// a phone has no mouse; anywhere else -touch tries them with one
+ #if defined(__ANDROID__)
+-	m_touchControls = TRUE;
++	setTouchMode( TOUCH_MODE_TWIN_THUMB );
+ #else
+-	m_touchControls = FALSE;
++	setTouchMode( TOUCH_MODE_OFF );
+ #endif
+ 	// the lobby's own colours until somebody asks for something else
+ 	m_playerColorScheme = PLAYER_COLORS_ORIGINAL;
+diff --git a/GeneralsMD/Code/GameEngine/Source/Common/OptionsCatalog.cpp b/GeneralsMD/Code/GameEngine/Source/Common/OptionsCatalog.cpp
+index cf6af70..e80b1ae 100644
+--- a/GeneralsMD/Code/GameEngine/Source/Common/OptionsCatalog.cpp
++++ b/GeneralsMD/Code/GameEngine/Source/Common/OptionsCatalog.cpp
+@@ -164,6 +164,8 @@ static void set_m_gridKeys( Int value )
+ 	TheWritableGlobalData->m_gridKeys = value != 0;
+ 	TheWritableGlobalData->m_hotkeyScheme = hotkeySchemeFor( TheGlobalData->m_hudLayout, value != 0 );
+ }
++static Int get_m_touchMode( void ) { return TheGlobalData->m_touchMode; }
++static void set_m_touchMode( Int value ) { TheWritableGlobalData->setTouchMode( value ); }
+ OPTION_INT_ACCESSORS( m_hudWidth )
+ OPTION_INT_ACCESSORS( m_playerColorScheme )
+ OPTION_INT_ACCESSORS( m_textLanguage )
+@@ -794,6 +796,14 @@ const OptionDef TheOptionCatalog[] =
+ 		OPTION_ENUM, APPLY_SHELL_REBUILD, 0, HUD_LAYOUT_COUNT - 1,
+ 		get_m_hudLayout, set_m_hudLayout },
+ 
++	// Which touch scheme the phone UI runs (TouchModeType): 0 off (the desktop), 1 the twin-thumb
++	// controls, 2 the classic bar and menus played by touch-as-mouse.  No control in the menu yet:
++	// Options.ini's TouchMode line (or -touch classic, which the command line applies after the
++	// options load) picks it, and Accept rebuilds the shell so the layouts follow.
++	{ "TouchMode",						"", "GUI:TouchMode",
++		OPTION_ENUM, APPLY_SHELL_REBUILD, 0, TOUCH_MODE_COUNT - 1,
++		get_m_touchMode, set_m_touchMode },
++
+ 	// Grid Keys, Age of Empires IV's grid hotkeys (the owner's, 2026-11-27): every command button
+ 	// pressed by where it stands.  Under Key Grid that is its place's letter (HOTKEY_SCHEME_GRID); on the
+ 	// other layouts the bar's window slots, Q W E R T Y U over A S D F G H J (HotKeyManager's
+diff --git a/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/GameWindowManagerScript.cpp b/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/GameWindowManagerScript.cpp
+index 290f8c0..99e9ace 100644
+--- a/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/GameWindowManagerScript.cpp
++++ b/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/GameWindowManagerScript.cpp
+@@ -2922,9 +2922,9 @@ GameWindow *GameWindowManager::winCreateFromScript( AsciiString filenameString,
+ 	else
+ 		strcpy( filepath, filename );
+ 
+-  // Open the input file: on the phone UI its <Name>Touch.wnd master first, when there is one
++  // Open the input file: under the twin-thumb scheme its <Name>Touch.wnd master first, when there is one
+ 	inFile = NULL;
+-	if( TouchUI_enabled() )
++	if( TouchUI_touchLayouts() )
+ 	{
+ 		const AsciiString touchPath = TouchUI_layoutName( filepath );
+ 		if( touchPath.compare( filepath ) != 0 )
+diff --git a/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/TouchUI.cpp b/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/TouchUI.cpp
+index af203f5..805e88b 100644
+--- a/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/TouchUI.cpp
++++ b/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/TouchUI.cpp
+@@ -32,7 +32,12 @@
+ 
+ Bool TouchUI_enabled( void )
+ {
+-	return TheGlobalData != NULL && TheGlobalData->m_touchControls;
++	return TheGlobalData != NULL && TheGlobalData->m_touchMode != TOUCH_MODE_OFF;
++}
++
++Bool TouchUI_touchLayouts( void )
++{
++	return TheGlobalData != NULL && TheGlobalData->m_touchMode == TOUCH_MODE_TWIN_THUMB;
+ }
+ 
+ Real TouchUI_pixelsPerDpOn( Int screenWidth, Int screenHeight )
+diff --git a/GeneralsMD/Code/GameEngine/Source/GameClient/GroupPanel.cpp b/GeneralsMD/Code/GameEngine/Source/GameClient/GroupPanel.cpp
+index 59d59b5..0a67e9d 100644
+--- a/GeneralsMD/Code/GameEngine/Source/GameClient/GroupPanel.cpp
++++ b/GeneralsMD/Code/GameEngine/Source/GameClient/GroupPanel.cpp
+@@ -60,6 +60,7 @@
+ #include "GameClient/Display.h"
+ #include "GameClient/DisplayString.h"
+ #include "GameClient/DisplayStringManager.h"
++#include "GameClient/TouchControls.h"
+ #include "GameClient/Drawable.h"
+ #include "GameClient/Gadget.h"
+ #include "GameClient/GadgetPushButton.h"
+@@ -1732,10 +1733,11 @@ void GroupPanel_draw( Int rightTop )
+ 	}
+ 
+ 	// a watcher, a replay, a hidden command bar (cinematics), the Classic layout and the Red Alert style
+-	// sidebar get neither half; the squads' keys are the command map's and work without it. Under touch
+-	// the TEAM key and the message lines stand where both halves would
++	// sidebar get neither half; the squads' keys are the command map's and work without it. Under the
++	// twin-thumb controls the TEAM key and the message lines stand where both halves would; the classic
++	// touch scheme has no TEAM key, so the panel follows the bar there as on the desktop
+ 	Player *player = ThePlayerList->getLocalPlayer();
+-	if( TheGlobalData->m_touchControls
++	if( TouchControls_enabled()
+ 			|| player == NULL || !player->isPlayerActive() || TheGameLogic->isInReplayGame() || TheInGameUI->isQuitMenuVisible()
+ 			|| TheGlobalData->m_hudLayout == HUD_LAYOUT_RETAIL || TheControlBar->isSidebarLayout()
+ 			|| controlBarTop( ControlBar::CB_PANEL_LEFT ) >= (Int)TheDisplay->getHeight() )
+@@ -1835,8 +1837,8 @@ void GroupPanel_pressTrayEntry( Int index )
+ //-------------------------------------------------------------------------------------------------
+ void GroupPanel_squadChosen( Int squad )
+ {
+-	if( TheGlobalData->m_touchControls )
+-		return;		// no tray under touch: the TEAM key builds for the squad
++	if( TouchControls_enabled() )
++		return;		// no tray under the twin-thumb controls: the TEAM key builds for the squad
+ 	s_chosenSquad = isValidHotkeySquadIndex( squad ) ? squad : -1;
+ 	s_chosenFrame = TheGameLogic->getFrame();
+ }
+diff --git a/GeneralsMD/Code/GameEngine/Source/GameClient/TouchControls.cpp b/GeneralsMD/Code/GameEngine/Source/GameClient/TouchControls.cpp
+index f6200d2..443ca1f 100644
+--- a/GeneralsMD/Code/GameEngine/Source/GameClient/TouchControls.cpp
++++ b/GeneralsMD/Code/GameEngine/Source/GameClient/TouchControls.cpp
+@@ -414,10 +414,10 @@ const Color POWER_WORD_COLOUR = GameMakeColor( 190, 198, 210, 255 );
+ const Color CYAN = GameMakeColor( 0, 227, 255, 255 );
+ const Color SHADOW = GameMakeColor( 0, 0, 0, 255 );
+ 
+-/// a match on the screen under touch: the science screen and the chat take touch sizes then
++/// a match on the screen under the twin-thumb controls: the science screen and the chat take touch sizes then
+ Bool matchShown( void )
+ {
+-	if (TheGlobalData == NULL || !TheGlobalData->m_touchControls)
++	if (!TouchControls_enabled())
+ 		return FALSE;
+ 	if (TheGameLogic == NULL || !TheGameLogic->isInGame() || TheGameLogic->isInShellGame())
+ 		return FALSE;
+@@ -5877,7 +5877,7 @@ Int TouchControls_permanentRects( Int width, Int height, IRegion2D *rects, Int m
+ 
+ Bool TouchControls_enabled( void )
+ {
+-	return TheGlobalData != NULL && TheGlobalData->m_touchControls;
++	return TheGlobalData != NULL && TheGlobalData->m_touchMode == TOUCH_MODE_TWIN_THUMB;
+ }
+ 
+ Bool TouchControls_pointerDown( Int64 id, Int x, Int y )
+diff --git a/GeneralsMD/Code/Tests/test_gameengine.cpp b/GeneralsMD/Code/Tests/test_gameengine.cpp
+index 3ed98d7..9aefa6d 100644
+--- a/GeneralsMD/Code/Tests/test_gameengine.cpp
++++ b/GeneralsMD/Code/Tests/test_gameengine.cpp
+@@ -12152,7 +12152,7 @@ TEST(frame_rate_limit_round_trips_through_options_ini)
+ 
+ 	// past the last level is the last, the phone's 30, which the desktop's box has no row for: there
+ 	// it reads as 60, the box's last row; the phone keeps it
+-	TheWritableGlobalData->m_touchControls = FALSE;
++	TheWritableGlobalData->setTouchMode( TOUCH_MODE_OFF );
+ 	pref[ AsciiString( "FrameRateLimit" ) ] = AsciiString( "9" );
+ 	loadOptionsFromPreferences( pref );
+ 	CHECK_EQ( TheGlobalData->m_frameRateLimit, (Int)FRAME_RATE_LIMIT_60 );
+@@ -12160,7 +12160,7 @@ TEST(frame_rate_limit_round_trips_through_options_ini)
+ 	loadOptionsFromPreferences( pref );
+ 	CHECK_EQ( TheGlobalData->m_frameRateLimit, (Int)FRAME_RATE_LIMIT_60 );
+ 	CHECK_EQ( optionEntryForValue( *def, clampOptionValue( *def, FRAME_RATE_LIMIT_30 ) ), (Int)FRAME_RATE_LIMIT_30 - 1 );
+-	TheWritableGlobalData->m_touchControls = TRUE;
++	TheWritableGlobalData->setTouchMode( TOUCH_MODE_TWIN_THUMB );
+ 	loadOptionsFromPreferences( pref );
+ 	CHECK_EQ( TheGlobalData->m_frameRateLimit, (Int)FRAME_RATE_LIMIT_30 );
+ 	pref[ AsciiString( "FrameRateLimit" ) ] = AsciiString( "9" );
+@@ -12196,7 +12196,7 @@ TEST(phone_options_hide_cap_and_leave_the_desktop_alone)
+ 	GlobalData *data = TheWritableGlobalData;
+ 
+ 	// flag off: the desktop's eight entries, and forcePhoneOptions touches nothing
+-	data->m_touchControls = FALSE;
++	data->setTouchMode( TOUCH_MODE_OFF );
+ 	ao->set( 1 );
+ 	data->m_shadowQuality = 2;
+ 	data->m_maxParticleCount = 5000;
+@@ -12209,7 +12209,7 @@ TEST(phone_options_hide_cap_and_leave_the_desktop_alone)
+ 	CHECK_EQ( data->m_frameRateLimit, 1 );
+ 
+ 	// flag on: the box is 60 then 30, and the ceilings hold
+-	data->m_touchControls = TRUE;
++	data->setTouchMode( TOUCH_MODE_TWIN_THUMB );
+ 	CHECK_EQ( optionValueForEntry( *rate, 0 ), (Int)FRAME_RATE_LIMIT_60 );
+ 	CHECK_EQ( optionValueForEntry( *rate, 1 ), (Int)FRAME_RATE_LIMIT_30 );
+ 	CHECK_EQ( optionValueForEntry( *rate, 2 ), 0 );
+@@ -25951,7 +25951,7 @@ TEST(option_catalog_round_trips_every_key_through_options_ini)
+ 	// the phone's 30, as its box's last row, 60 (clampOptionValue); every other row keeps its top on both.
+ 	for( Int touch = 0; touch < 2; ++touch )
+ 	{
+-		scratch->m_touchControls = touch != 0;
++		scratch->setTouchMode( touch ? TOUCH_MODE_TWIN_THUMB : TOUCH_MODE_OFF );
+ 		for( Int i = 0; i < TheOptionCatalogCount; ++i )
+ 		{
+ 			const OptionDef& def = TheOptionCatalog[ i ];
