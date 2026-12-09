@@ -1,0 +1,71 @@
+From 8d178685bc955c014a8b122635908e56c2db49d8 Mon Sep 17 00:00:00 2001
+From: louay0khaled <louay0khaled@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 21:20:49 +0000
+Subject: [PATCH] merge step 1i: vendor downloads test their archive and retry
+ a bad body
+
+---
+ GeneralsMD/Code/Tools/vendor.sh | 42 +++++++++++++++++++++++++++------
+ 1 file changed, 35 insertions(+), 7 deletions(-)
+
+diff --git a/GeneralsMD/Code/Tools/vendor.sh b/GeneralsMD/Code/Tools/vendor.sh
+index b371752..101e5e1 100644
+--- a/GeneralsMD/Code/Tools/vendor.sh
++++ b/GeneralsMD/Code/Tools/vendor.sh
+@@ -70,18 +70,46 @@ step() { echo "[vendor] $1" >&2; }
+ # an exit under set -e - the way vendor.ps1's $ErrorActionPreference = 'Stop' already behaved.
+ # The download goes to a .part file and is renamed only once complete, because an existing file is
+ # taken as already downloaded, and an interrupted transfer would otherwise be reused on every run.
++# A 200 response is not proof of an archive: a mirror or an intermediary can hand back an error
++# page or a truncated body while curl still succeeds, and the unpack step then dies on "not in
++# gzip format" (measured 2026-12-09, Actions run 48405100037: zlib-1.1.4.tar.gz arrived as a
++# non-gzip body and the whole build failed in its first second). Every archive is therefore
++# tested by its own format before it is accepted, and a body that does not test clean is
++# fetched again instead of being kept - including one a previous run left in the cache.
++archive_ok() { # destination-name file -> 0 when file tests clean as the archive its name claims
++  case "$1" in
++    *.tar.gz)  gzip -t "$2" 2>/dev/null ;;
++    *.tar.bz2) bzip2 -t "$2" 2>/dev/null ;;
++    *.tar.xz)  xz -t "$2" 2>/dev/null ;;
++    *.zip)     unzip -tq "$2" >/dev/null 2>&1 ;;
++    *)         [ -s "$2" ] ;;
++  esac
++}
++
+ get_file() { # url destination -> prints destination
+   local url="$1" destination="$2"
+-  if [ -e "$destination" ]; then printf '%s\n' "$destination"; return 0; fi
++  if [ -e "$destination" ]; then
++    if archive_ok "$destination" "$destination"; then printf '%s\n' "$destination"; return 0; fi
++    step "cached $(basename "$destination") does not test as its archive; fetching it again"
++    rm -f "$destination"
++  fi
+   mkdir -p "$(dirname "$destination")"
+   step "downloading $(basename "$destination")"
+-  if ! curl -fsSL "$url" -o "$destination.part.$$"; then
++  local attempt
++  for attempt in 1 2 3; do
++    if curl -fsSL "$url" -o "$destination.part.$$" && archive_ok "$destination" "$destination.part.$$"; then
++      mv -f "$destination.part.$$" "$destination"
++      printf '%s\n' "$destination"
++      return 0
++    fi
+     rm -f "$destination.part.$$"
+-    echo "[vendor] ERROR: could not download $url" >&2
+-    return 1
+-  fi
+-  mv -f "$destination.part.$$" "$destination"
+-  printf '%s\n' "$destination"
++    if [ "$attempt" -lt 3 ]; then
++      step "download of $(basename "$destination") did not test clean; retrying ($attempt of 3)"
++      sleep 5
++    fi
++  done
++  echo "[vendor] ERROR: could not download $url" >&2
++  return 1
+ }
+ 
+ # Unpacks into a folder of its own and hands back whatever single directory the archive contained,
+-- 
+2.43.0
+
