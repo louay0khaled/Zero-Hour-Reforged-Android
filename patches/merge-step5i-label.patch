@@ -1,0 +1,29 @@
+diff --git a/GeneralsMD/Code/Data/Arabic/Generals.str b/GeneralsMD/Code/Data/Arabic/Generals.str
+index 1298fde..5ec387b 100644
+--- a/GeneralsMD/Code/Data/Arabic/Generals.str
++++ b/GeneralsMD/Code/Data/Arabic/Generals.str
+@@ -37801,3 +37801,11 @@ END
+ UPGRADE:TurkiyeWarheads
+ "رؤوس حربية محلية"
+ END
++
++GUI:ControlBarScale
++"حجم الشريط"
++END
++
++TOOLTIP:ControlBarScale
++"حجم شريط الأوامر في أسفل الشاشة. يطبق فوراً أثناء اللعب."
++END
+diff --git a/GeneralsMD/Code/Data/Patch.str b/GeneralsMD/Code/Data/Patch.str
+index a424496..6dd6d65 100644
+--- a/GeneralsMD/Code/Data/Patch.str
++++ b/GeneralsMD/Code/Data/Patch.str
+@@ -1021,7 +1021,7 @@ TOOLTIP:MinimapSize
+ END
+ 
+ GUI:ControlBarScale
+-"Command Bar Size"
++"Command Bar"
+ END
+ 
+ TOOLTIP:ControlBarScale

@@ -1,0 +1,813 @@
+diff --git a/GeneralsMD/Code/Data/Patch.str b/GeneralsMD/Code/Data/Patch.str
+index f443e7c..5fbb6f7 100644
+--- a/GeneralsMD/Code/Data/Patch.str
++++ b/GeneralsMD/Code/Data/Patch.str
+@@ -1020,6 +1020,14 @@ TOOLTIP:MinimapSize
+ "How big the minimap is drawn. Above 100 it grows up from the bottom left corner over the battlefield; the rest of the command bar stays as it is."
+ END
+ 
++GUI:ControlBarScale
++"Command Bar Size"
++END
++
++TOOLTIP:ControlBarScale
++"How big the command bar is drawn. The whole bar - radar, command buttons and the generals' power buttons - grows together from the bottom of the screen, so bigger means easier to tap. 100 is the bar as shipped."
++END
++
+ GUI:OptionsGroupHud
+ "HUD"
+ END
+diff --git a/GeneralsMD/Code/Data/Window/Menus/OptionsMenuClassic.wnd b/GeneralsMD/Code/Data/Window/Menus/OptionsMenuClassic.wnd
+index dbd73b9..568d3f8 100644
+--- a/GeneralsMD/Code/Data/Window/Menus/OptionsMenuClassic.wnd
++++ b/GeneralsMD/Code/Data/Window/Menus/OptionsMenuClassic.wnd
+@@ -21247,6 +21247,218 @@ WINDOW
+           END
+           ENDALLCHILDREN
+         END
++        WINDOW
++          WINDOWTYPE = USER;
++          SCREENRECT = UPPERLEFT: 372 251, BOTTOMRIGHT: 1124 285, CREATIONRESOLUTION: 1920 1080;
++          NAME = "OptionsMenu.wnd:RowControlBarScale";
++          TEXT = "GUI:ControlBarScale";
++          STATUS = ENABLED+NOFOCUS+SEE_THRU;
++          STYLE = USER;
++          SYSTEMCALLBACK = "PassMessagesToParentSystem";
++          INPUTCALLBACK = "[None]";
++          TOOLTIPCALLBACK = "[None]";
++          DRAWCALLBACK = "[None]";
++          FONT = NAME: "Times New Roman", SIZE: 14, BOLD: 0;
++          HEADERTEMPLATE = "[NONE]";
++          TOOLTIPDELAY = -1;
++          TEXTCOLOR = ENABLED:  255 255 255 255, ENABLEDBORDER:  255 255 255 255,
++                      DISABLED: 255 255 255 255, DISABLEDBORDER: 255 255 255 255,
++                      HILITE:   255 255 255 255, HILITEBORDER:   255 255 255 255;
++          ENABLEDDRAWDATA = IMAGE: NoImage, COLOR: 0 0 0 255, BORDERCOLOR: 47 55 168 255,
++                            IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                            IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                            IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                            IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                            IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                            IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                            IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                            IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255;
++          DISABLEDDRAWDATA = IMAGE: NoImage, COLOR: 64 64 64 255, BORDERCOLOR: 254 254 254 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255;
++          HILITEDRAWDATA = IMAGE: NoImage, COLOR: 128 128 255 255, BORDERCOLOR: 254 254 254 255,
++                           IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                           IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                           IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                           IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                           IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                           IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                           IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                           IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255;
++          CHILD
++          WINDOW
++            WINDOWTYPE = STATICTEXT;
++            SCREENRECT = UPPERLEFT: 388 251, BOTTOMRIGHT: 816 285, CREATIONRESOLUTION: 1920 1080;
++            NAME = "OptionsMenu.wnd:LabelControlBarScale";
++            STATUS = ENABLED;
++            STYLE = STATICTEXT+MOUSETRACK;
++            SYSTEMCALLBACK = "[None]";
++            INPUTCALLBACK = "[None]";
++            TOOLTIPCALLBACK = "[None]";
++            DRAWCALLBACK = "[None]";
++            FONT = NAME: "Arial", SIZE: 14, BOLD: 0;
++            HEADERTEMPLATE = "MinorTitle";
++            TOOLTIPDELAY = -1;
++            TEXT = "GUI:ControlBarScale";
++            TEXTCOLOR = ENABLED:  255 255 255 255, ENABLEDBORDER:  0 0 0 255,
++                        DISABLED: 192 192 192 255, DISABLEDBORDER: 64 64 64 255,
++                        HILITE:   128 128 255 255, HILITEBORDER:   0 0 128 255;
++            ENABLEDDRAWDATA = IMAGE: NoImage, COLOR: 0 0 0 0, BORDERCOLOR: 0 0 0 0,
++                              IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                              IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                              IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                              IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                              IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                              IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                              IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                              IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255;
++            DISABLEDDRAWDATA = IMAGE: NoImage, COLOR: 64 64 64 255, BORDERCOLOR: 192 192 192 255,
++                               IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                               IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                               IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                               IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                               IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                               IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                               IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                               IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255;
++            HILITEDRAWDATA = IMAGE: NoImage, COLOR: 0 128 0 255, BORDERCOLOR: 128 255 128 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255;
++            STATICTEXTDATA = CENTERED: 0;
++          END
++          CHILD
++          WINDOW
++            WINDOWTYPE = HORZSLIDER;
++            SCREENRECT = UPPERLEFT: 828 256, BOTTOMRIGHT: 1028 280, CREATIONRESOLUTION: 1920 1080;
++            NAME = "OptionsMenu.wnd:SliderControlBarScale";
++            STATUS = ENABLED+IMAGE+TABSTOP;
++            STYLE = HORZSLIDER+MOUSETRACK;
++            SYSTEMCALLBACK = "[None]";
++            INPUTCALLBACK = "[None]";
++            TOOLTIPCALLBACK = "[None]";
++            DRAWCALLBACK = "[None]";
++            FONT = NAME: "Times New Roman", SIZE: 14, BOLD: 0;
++            HEADERTEMPLATE = "[None]";
++            TOOLTIPDELAY = -1;
++            TEXTCOLOR = ENABLED:  254 254 254 255, ENABLEDBORDER:  0 0 0 255,
++                        DISABLED: 192 192 192 255, DISABLEDBORDER: 64 64 64 255,
++                        HILITE:   128 128 255 255, HILITEBORDER:   0 0 128 255;
++            ENABLEDDRAWDATA = IMAGE: NoImage, COLOR: 255 0 0 255, BORDERCOLOR: 255 128 128 255,
++                              IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                              IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                              IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                              IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                              IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                              IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                              IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                              IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255;
++            DISABLEDDRAWDATA = IMAGE: hilightedbox, COLOR: 128 128 128 255, BORDERCOLOR: 64 64 64 255,
++                               IMAGE: dehilightedbox, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                               IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                               IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                               IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                               IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                               IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                               IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                               IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255;
++            HILITEDRAWDATA = IMAGE: linebox, COLOR: 0 255 0 255, BORDERCOLOR: 0 128 0 255,
++                             IMAGE: arrow, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255;
++            SLIDERDATA = MINVALUE: 80, MAXVALUE: 160;
++            SLIDERTHUMBENABLEDDRAWDATA = IMAGE: NoImage, COLOR: 255 128 128 255, BORDERCOLOR: 255 0 0 255,
++                                         IMAGE: NoImage, COLOR: 128 128 128 255, BORDERCOLOR: 192 192 192 255,
++                                         IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                                         IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                                         IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                                         IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                                         IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                                         IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                                         IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255;
++            SLIDERTHUMBDISABLEDDRAWDATA = IMAGE: NoImage, COLOR: 64 64 64 255, BORDERCOLOR: 128 128 128 255,
++                                          IMAGE: NoImage, COLOR: 0 0 0 255, BORDERCOLOR: 64 64 64 255,
++                                          IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                                          IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                                          IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                                          IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                                          IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                                          IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                                          IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255;
++            SLIDERTHUMBHILITEDRAWDATA = IMAGE: arrow, COLOR: 0 255 0 255, BORDERCOLOR: 128 255 128 255,
++                                        IMAGE: arrow, COLOR: 0 0 255 255, BORDERCOLOR: 128 128 255 255,
++                                        IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                                        IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                                        IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                                        IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                                        IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                                        IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                                        IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255;
++          END
++          CHILD
++          WINDOW
++            WINDOWTYPE = STATICTEXT;
++            SCREENRECT = UPPERLEFT: 1044 251, BOTTOMRIGHT: 1114 285, CREATIONRESOLUTION: 1920 1080;
++            NAME = "OptionsMenu.wnd:ValueControlBarScale";
++            STATUS = ENABLED;
++            STYLE = STATICTEXT+MOUSETRACK;
++            SYSTEMCALLBACK = "[None]";
++            INPUTCALLBACK = "[None]";
++            TOOLTIPCALLBACK = "[None]";
++            DRAWCALLBACK = "[None]";
++            FONT = NAME: "Arial", SIZE: 14, BOLD: 0;
++            HEADERTEMPLATE = "MinorTitle";
++            TOOLTIPDELAY = -1;
++            TEXTCOLOR = ENABLED:  255 255 255 255, ENABLEDBORDER:  0 0 0 255,
++                        DISABLED: 192 192 192 255, DISABLEDBORDER: 64 64 64 255,
++                        HILITE:   128 128 255 255, HILITEBORDER:   0 0 128 255;
++            ENABLEDDRAWDATA = IMAGE: NoImage, COLOR: 0 0 0 0, BORDERCOLOR: 0 0 0 0,
++                              IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                              IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                              IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                              IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                              IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                              IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                              IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                              IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255;
++            DISABLEDDRAWDATA = IMAGE: NoImage, COLOR: 64 64 64 255, BORDERCOLOR: 192 192 192 255,
++                               IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                               IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                               IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                               IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                               IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                               IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                               IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                               IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255;
++            HILITEDRAWDATA = IMAGE: NoImage, COLOR: 0 128 0 255, BORDERCOLOR: 128 255 128 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255;
++            STATICTEXTDATA = CENTERED: 0;
++          END
++          ENDALLCHILDREN
++        END
+         CHILD
+         WINDOW
+           WINDOWTYPE = USER;
+diff --git a/GeneralsMD/Code/Data/Window/Menus/OptionsMenuClassicTouch.wnd b/GeneralsMD/Code/Data/Window/Menus/OptionsMenuClassicTouch.wnd
+index b18b511..295f035 100644
+--- a/GeneralsMD/Code/Data/Window/Menus/OptionsMenuClassicTouch.wnd
++++ b/GeneralsMD/Code/Data/Window/Menus/OptionsMenuClassicTouch.wnd
+@@ -21247,6 +21247,218 @@ WINDOW
+           END
+           ENDALLCHILDREN
+         END
++        WINDOW
++          WINDOWTYPE = USER;
++          SCREENRECT = UPPERLEFT: 424 495, BOTTOMRIGHT: 1160 626, CREATIONRESOLUTION: 1920 1080;
++          NAME = "OptionsMenu.wnd:RowControlBarScale";
++          TEXT = "GUI:ControlBarScale";
++          STATUS = ENABLED+NOFOCUS+SEE_THRU;
++          STYLE = USER;
++          SYSTEMCALLBACK = "PassMessagesToParentSystem";
++          INPUTCALLBACK = "[None]";
++          TOOLTIPCALLBACK = "[None]";
++          DRAWCALLBACK = "[None]";
++          FONT = NAME: "Times New Roman", SIZE: 14, BOLD: 0;
++          HEADERTEMPLATE = "[NONE]";
++          TOOLTIPDELAY = -1;
++          TEXTCOLOR = ENABLED:  255 255 255 255, ENABLEDBORDER:  255 255 255 255,
++                      DISABLED: 255 255 255 255, DISABLEDBORDER: 255 255 255 255,
++                      HILITE:   255 255 255 255, HILITEBORDER:   255 255 255 255;
++          ENABLEDDRAWDATA = IMAGE: NoImage, COLOR: 0 0 0 255, BORDERCOLOR: 47 55 168 255,
++                            IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                            IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                            IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                            IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                            IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                            IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                            IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                            IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255;
++          DISABLEDDRAWDATA = IMAGE: NoImage, COLOR: 64 64 64 255, BORDERCOLOR: 254 254 254 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255;
++          HILITEDRAWDATA = IMAGE: NoImage, COLOR: 128 128 255 255, BORDERCOLOR: 254 254 254 255,
++                           IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                           IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                           IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                           IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                           IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                           IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                           IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                           IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255;
++          CHILD
++          WINDOW
++            WINDOWTYPE = STATICTEXT;
++            SCREENRECT = UPPERLEFT: 440 495, BOTTOMRIGHT: 760 560, CREATIONRESOLUTION: 1920 1080;
++            NAME = "OptionsMenu.wnd:LabelControlBarScale";
++            STATUS = ENABLED;
++            STYLE = STATICTEXT+MOUSETRACK;
++            SYSTEMCALLBACK = "[None]";
++            INPUTCALLBACK = "[None]";
++            TOOLTIPCALLBACK = "[None]";
++            DRAWCALLBACK = "[None]";
++            FONT = NAME: "Arial", SIZE: 14, BOLD: 0;
++            HEADERTEMPLATE = "MinorTitle";
++            TOOLTIPDELAY = -1;
++            TEXT = "GUI:ControlBarScale";
++            TEXTCOLOR = ENABLED:  255 255 255 255, ENABLEDBORDER:  0 0 0 255,
++                        DISABLED: 192 192 192 255, DISABLEDBORDER: 64 64 64 255,
++                        HILITE:   128 128 255 255, HILITEBORDER:   0 0 128 255;
++            ENABLEDDRAWDATA = IMAGE: NoImage, COLOR: 0 0 0 0, BORDERCOLOR: 0 0 0 0,
++                              IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                              IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                              IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                              IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                              IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                              IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                              IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                              IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255;
++            DISABLEDDRAWDATA = IMAGE: NoImage, COLOR: 64 64 64 255, BORDERCOLOR: 192 192 192 255,
++                               IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                               IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                               IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                               IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                               IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                               IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                               IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                               IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255;
++            HILITEDRAWDATA = IMAGE: NoImage, COLOR: 0 128 0 255, BORDERCOLOR: 128 255 128 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255;
++            STATICTEXTDATA = CENTERED: 0;
++          END
++          CHILD
++          WINDOW
++            WINDOWTYPE = HORZSLIDER;
++            SCREENRECT = UPPERLEFT: 772 504, BOTTOMRIGHT: 1150 617, CREATIONRESOLUTION: 1920 1080;
++            NAME = "OptionsMenu.wnd:SliderControlBarScale";
++            STATUS = ENABLED+IMAGE+TABSTOP;
++            STYLE = HORZSLIDER+MOUSETRACK;
++            SYSTEMCALLBACK = "[None]";
++            INPUTCALLBACK = "[None]";
++            TOOLTIPCALLBACK = "[None]";
++            DRAWCALLBACK = "[None]";
++            FONT = NAME: "Times New Roman", SIZE: 14, BOLD: 0;
++            HEADERTEMPLATE = "[None]";
++            TOOLTIPDELAY = -1;
++            TEXTCOLOR = ENABLED:  254 254 254 255, ENABLEDBORDER:  0 0 0 255,
++                        DISABLED: 192 192 192 255, DISABLEDBORDER: 64 64 64 255,
++                        HILITE:   128 128 255 255, HILITEBORDER:   0 0 128 255;
++            ENABLEDDRAWDATA = IMAGE: NoImage, COLOR: 255 0 0 255, BORDERCOLOR: 255 128 128 255,
++                              IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                              IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                              IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                              IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                              IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                              IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                              IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                              IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255;
++            DISABLEDDRAWDATA = IMAGE: hilightedbox, COLOR: 128 128 128 255, BORDERCOLOR: 64 64 64 255,
++                               IMAGE: dehilightedbox, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                               IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                               IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                               IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                               IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                               IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                               IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                               IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255;
++            HILITEDRAWDATA = IMAGE: linebox, COLOR: 0 255 0 255, BORDERCOLOR: 0 128 0 255,
++                             IMAGE: arrow, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255;
++            SLIDERDATA = MINVALUE: 80, MAXVALUE: 160;
++            SLIDERTHUMBENABLEDDRAWDATA = IMAGE: NoImage, COLOR: 255 128 128 255, BORDERCOLOR: 255 0 0 255,
++                                         IMAGE: NoImage, COLOR: 128 128 128 255, BORDERCOLOR: 192 192 192 255,
++                                         IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                                         IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                                         IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                                         IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                                         IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                                         IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                                         IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255;
++            SLIDERTHUMBDISABLEDDRAWDATA = IMAGE: NoImage, COLOR: 64 64 64 255, BORDERCOLOR: 128 128 128 255,
++                                          IMAGE: NoImage, COLOR: 0 0 0 255, BORDERCOLOR: 64 64 64 255,
++                                          IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                                          IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                                          IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                                          IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                                          IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                                          IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                                          IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255;
++            SLIDERTHUMBHILITEDRAWDATA = IMAGE: arrow, COLOR: 0 255 0 255, BORDERCOLOR: 128 255 128 255,
++                                        IMAGE: arrow, COLOR: 0 0 255 255, BORDERCOLOR: 128 128 255 255,
++                                        IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                                        IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                                        IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                                        IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                                        IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                                        IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                                        IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255;
++          END
++          CHILD
++          WINDOW
++            WINDOWTYPE = STATICTEXT;
++            SCREENRECT = UPPERLEFT: 440 560, BOTTOMRIGHT: 760 626, CREATIONRESOLUTION: 1920 1080;
++            NAME = "OptionsMenu.wnd:ValueControlBarScale";
++            STATUS = ENABLED;
++            STYLE = STATICTEXT+MOUSETRACK;
++            SYSTEMCALLBACK = "[None]";
++            INPUTCALLBACK = "[None]";
++            TOOLTIPCALLBACK = "[None]";
++            DRAWCALLBACK = "[None]";
++            FONT = NAME: "Arial", SIZE: 14, BOLD: 0;
++            HEADERTEMPLATE = "MinorTitle";
++            TOOLTIPDELAY = -1;
++            TEXTCOLOR = ENABLED:  255 255 255 255, ENABLEDBORDER:  0 0 0 255,
++                        DISABLED: 192 192 192 255, DISABLEDBORDER: 64 64 64 255,
++                        HILITE:   128 128 255 255, HILITEBORDER:   0 0 128 255;
++            ENABLEDDRAWDATA = IMAGE: NoImage, COLOR: 0 0 0 0, BORDERCOLOR: 0 0 0 0,
++                              IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                              IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                              IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                              IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                              IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                              IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                              IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                              IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255;
++            DISABLEDDRAWDATA = IMAGE: NoImage, COLOR: 64 64 64 255, BORDERCOLOR: 192 192 192 255,
++                               IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                               IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                               IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                               IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                               IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                               IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                               IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                               IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255;
++            HILITEDRAWDATA = IMAGE: NoImage, COLOR: 0 128 0 255, BORDERCOLOR: 128 255 128 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255,
++                             IMAGE: NoImage, COLOR: 255 255 255 255, BORDERCOLOR: 255 255 255 255;
++            STATICTEXTDATA = CENTERED: 0;
++          END
++          ENDALLCHILDREN
++        END
+         CHILD
+         WINDOW
+           WINDOWTYPE = USER;
+diff --git a/GeneralsMD/Code/GameEngine/Include/Common/GlobalData.h b/GeneralsMD/Code/GameEngine/Include/Common/GlobalData.h
+index ce85541..1df24f6 100644
+--- a/GeneralsMD/Code/GameEngine/Include/Common/GlobalData.h
++++ b/GeneralsMD/Code/GameEngine/Include/Common/GlobalData.h
+@@ -916,6 +916,11 @@ private:
+ 	
+ 	static GlobalData *m_theOriginal;		///< the original global data instance (no overrides)
+ 	GlobalData *m_next;									///< next instance (for overrides)
++
++public:
++	Int m_controlBarScale;			///< (at the struct's end: stale objects keep their layout) "ControlBarScale": percent the classic command bar is drawn at, growing up from the screen's foot (ControlBarHudPieceTransform); 100 = as shipped, client only
++
++private:
+ 	GlobalData *newOverride( void );		/** create a new override, copy data from previous
+ 																			override, and return it */
+ 
+diff --git a/GeneralsMD/Code/GameEngine/Include/GameClient/ControlBar.h b/GeneralsMD/Code/GameEngine/Include/GameClient/ControlBar.h
+index 38c1a62..d58684e 100644
+--- a/GeneralsMD/Code/GameEngine/Include/GameClient/ControlBar.h
++++ b/GeneralsMD/Code/GameEngine/Include/GameClient/ControlBar.h
+@@ -1717,11 +1717,14 @@ private:
+ 	ICoord2D m_controlBarForegroundMarkerPos;
+ 	ICoord2D m_controlBarBackgroundMarkerPos;
+ 
++
+ #if defined( _INTERNAL ) || defined( _DEBUG )
+ 	UnsignedInt m_lastFrameMarkedDirty;
+ 	UnsignedInt m_consecutiveDirtyFrames;
+ #endif
+ 
++	Int m_barScaleLaidOut;											///< the Command Bar Size percent the bar was last laid out at; update re-lays out when it moves
++
+ }; 
+ 
+ // EXTERNALS //////////////////////////////////////////////////////////////////////////////////////
+@@ -1779,6 +1782,13 @@ extern Bool ControlBarPanelDesignToScreen( Int panel, const IRegion2D *design,
+ 	* anchor: 800x600 design units to the screen for 'panel' (CB_PANEL_LEFT, _CENTER, _RIGHT). */
+ extern void ControlBarHudPieceTransform( Int panel, Real dispW, Real dispH, Real *sx, Real *sy, Real *originX );
+ 
++/// the most of the screen's height the classic bar may take, whatever the player asks for
++enum { CONTROL_BAR_HEIGHT_PERCENT = 45 };
++/// The player's Command Bar Size as a multiplier on the piece transform: the percent clamped to
++/// the slider's 80..160, then cut where the bar would pass CONTROL_BAR_HEIGHT_PERCENT of the
++/// screen's height (at 160 the bar stands at the cap, ~138%).  100 gives exactly 1.
++extern Real ControlBarUserScaleFactorFor( Int percent, Int displayHeight );
++
+ /// which of those pieces a window whose middle is at this design x belongs to
+ extern Int ControlBarHudPieceForDesignX( Real designCenterX );
+ 
+@@ -1809,10 +1819,10 @@ extern Real ControlBarHudPageScale( void );
+ 	* layout that is one piece rather than three: the generals' power bar hangs off the right edge
+ 	* with (1,1) and the science screen is centred at the top with (0.5,0).  Both interfaces.
+ 	*
+-	* Call it once, on a layout straight out of winCreateLayout.  It reads the authored rectangle
+-	* back out of where the loader put each window, so a second call would divide a scale out that
+-	* is no longer there.  layoutPanels is the idempotent one, and it is idempotent because the
+-	* scheme rewrites the command bar's windows behind it; nothing rewrites these. */
++	* Idempotent, like layoutPanels: each window's authored rectangle is remembered the first
++	* time it is seen (and forgotten when the bar's windows are recreated), so a later call
++	* re-places from the authored rectangle at the current scale instead of dividing a scale
++	* out twice.  That is what lets a Command Bar Size change re-lay these out live. */
+ extern void ControlBarLayoutUniform( GameWindow *root, Real anchorFracX, Real anchorFracY );
+ 
+ //-------------------------------------------------------------------------------------------------
+diff --git a/GeneralsMD/Code/GameEngine/Source/Common/GlobalData.cpp b/GeneralsMD/Code/GameEngine/Source/Common/GlobalData.cpp
+index 5126c18..ef4ec63 100644
+--- a/GeneralsMD/Code/GameEngine/Source/Common/GlobalData.cpp
++++ b/GeneralsMD/Code/GameEngine/Source/Common/GlobalData.cpp
+@@ -1306,6 +1306,7 @@ GlobalData::GlobalData()
+ 	m_showNetBox = FALSE;
+ 	m_incomeReadout = 0;		// INCOME_READOUT_OFF: the money alone, as retail
+ 	m_minimapSize = 100;
++	m_controlBarScale = 100;
+ 	m_showEmptyBuildingPips = TRUE;
+ 	m_showAllyViews = TRUE;		// the owner's call (todo 848): on unless a player turns it off
+ 	m_hitFlash = FALSE;
+diff --git a/GeneralsMD/Code/GameEngine/Source/Common/OptionsCatalog.cpp b/GeneralsMD/Code/GameEngine/Source/Common/OptionsCatalog.cpp
+index d9c6ae8..3e27182 100644
+--- a/GeneralsMD/Code/GameEngine/Source/Common/OptionsCatalog.cpp
++++ b/GeneralsMD/Code/GameEngine/Source/Common/OptionsCatalog.cpp
+@@ -175,6 +175,9 @@ OPTION_BOOL_ACCESSORS( m_selectionOutlines )
+ OPTION_BOOL_ACCESSORS( m_showNetBox )
+ OPTION_INT_ACCESSORS( m_incomeReadout )
+ OPTION_INT_ACCESSORS( m_minimapSize )
++static Int get_m_controlBarScale( void ) { return TheGlobalData->m_controlBarScale; }
++// the slider walks in fives: a bar's size is a coarse choice, and fives keep the readout honest
++static void set_m_controlBarScale( Int value ) { TheWritableGlobalData->m_controlBarScale = ((value + 2) / 5) * 5; }
+ OPTION_BOOL_ACCESSORS( m_showEmptyBuildingPips )
+ OPTION_BOOL_ACCESSORS( m_showAllyViews )
+ OPTION_BOOL_ACCESSORS( m_hitFlash )
+@@ -874,6 +877,17 @@ const OptionDef TheOptionCatalog[] =
+ 		OPTION_INT, APPLY_LIVE, 100, 200,
+ 		get_m_minimapSize, set_m_minimapSize },
+ 
++	// The classic command bar's size, in percent of the bar as shipped: every panel, the cameos
++	// and the generals' power bars grow together from the screen's foot, so a phone's thumb gets
++	// bigger targets without the bar's shape changing.  ControlBar::update re-lays the bar out
++	// when the value moves, so Accept in a match shows it at once; the growth stops where the
++	// bar would pass 45% of the screen's height (ControlBarUserScaleFactorFor).  The sidebar
++	// and Key Grid layouts keep their own sizes.  100 is the bar as it always was.  On
++	// Options > Interface.  Client only.
++	{ "ControlBarScale",						OPT_WND( "SliderControlBarScale" ), "GUI:ControlBarScale",
++		OPTION_INT, APPLY_LIVE, 80, 160,
++		get_m_controlBarScale, set_m_controlBarScale },
++
+ 	// The row of slots over a building that holds troops is drawn empty too: ten grey boxes over a
+ 	// Barracks nobody is healing in.  Off, a building wears its slots only while somebody is inside.
+ 	// Vehicles keep theirs either way, where an empty row is how much the transport carries.
+diff --git a/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/ControlBar/ControlBar.cpp b/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/ControlBar/ControlBar.cpp
+index b7248ce..e0b6c67 100644
+--- a/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/ControlBar/ControlBar.cpp
++++ b/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/ControlBar/ControlBar.cpp
+@@ -2324,6 +2324,7 @@ ControlBar::ControlBar( void )
+ 	m_trayFramePlaced = FALSE;
+ 	m_radarFitWidth = m_radarFitHeight = 0.0f;
+ 	m_radarFitSize = 100;
++	m_barScaleLaidOut = 100;
+ 	m_radarRaised = FALSE;
+ 	m_radarRaisedRect.lo.x = m_radarRaisedRect.lo.y = m_radarRaisedRect.hi.x = m_radarRaisedRect.hi.y = 0;
+ 	m_radarGrownFrame = 0;
+@@ -2446,9 +2447,32 @@ static IRegion2D displayHudArea( void )
+ 	return controlBarArea( (Real)TheDisplay->getWidth(), (Real)TheDisplay->getHeight() );
+ }
+ 
++Real ControlBarUserScaleFactorFor( Int percent, Int displayHeight )
++{
++	if( displayHeight <= 0 )
++		return 1.0f;
++	const Real factor = max( 80, min( 160, percent ) ) / 100.0f;
++	// the bar stands (600 - 404) of its 600-line design height tall, so at this factor it takes
++	// that share of the screen times the factor; cut the factor where the share would pass the cap
++	const Real designShare = (CONTROL_BAR_DESIGN_H - CONTROL_BAR_DESIGN_TOP) / CONTROL_BAR_DESIGN_H;
++	const Real cap = CONTROL_BAR_HEIGHT_PERCENT / 100.0f / designShare;
++	return min( factor, cap );
++}
++
++/// the player's Command Bar Size where it applies: the bottom bar's own layouts (Classic and
++/// Retail share the three-panel pass); the sidebar and Key Grid place their pieces themselves
++static Real controlBarUserScale( Real dispH )
++{
++	if( TheGlobalData == NULL )
++		return 1.0f;
++	if( TheGlobalData->m_hudLayout != HUD_LAYOUT_CLASSIC && TheGlobalData->m_hudLayout != HUD_LAYOUT_RETAIL )
++		return 1.0f;
++	return ControlBarUserScaleFactorFor( TheGlobalData->m_controlBarScale, REAL_TO_INT( dispH ) );
++}
++
+ void ControlBarHudPieceTransform( Int panel, Real dispW, Real dispH, Real *sx, Real *sy, Real *originX )
+ {
+-	*sy = dispH / CONTROL_BAR_DESIGN_H;
++	*sy = dispH / CONTROL_BAR_DESIGN_H * controlBarUserScale( dispH );
+ 	*sx = *sy * HUD_ART_ASPECT * CONTROL_BAR_DESIGN_H / CONTROL_BAR_DESIGN_W;
+ 	// the anchor lands on that fraction of the HudWidth area, the whole screen at Full
+ 	const IRegion2D area = controlBarArea( dispW, dispH );
+@@ -2509,6 +2533,20 @@ Real ControlBarHudScale( void )
+ 	return ControlBarHudScaleFor( TheDisplay->getWidth(), TheDisplay->getHeight() );
+ }
+ 
++//-------------------------------------------------------------------------------------------------
++/// What layoutUniformWindow remembers about one window, the same record layoutPanels keeps: its
++/// authored rectangle and the screen rectangle it was last given.  A window still standing where
++/// it was left goes by its authored rectangle, so the walk can run again at a new scale; one
++/// somebody else moved is read back out of where it stands, in the loader's stretched space.
++struct ControlBarUniformPlacement
++{
++	Bool known;
++	Real designX, designY, designW, designH;
++	Int placedX, placedY, placedW, placedH;
++};
++typedef std::map< GameWindow *, ControlBarUniformPlacement > ControlBarUniformPlacementMap;
++static ControlBarUniformPlacementMap theControlBarUniformPlacement;
++
+ //-------------------------------------------------------------------------------------------------
+ /** One window of a layout being taken out of the loader's stretched space, and everything under it.
+ 	* Positions are relative to the parent, so both the parent's old and its new screen origin travel
+@@ -2526,17 +2564,31 @@ static void layoutUniformWindow( GameWindow *win, Real originX, Real originY, Re
+ 	const Int oldX = oldParentX + rel.x;
+ 	const Int oldY = oldParentY + rel.y;
+ 
+-	// what the window was authored at, recovered by dividing the loader's own two scales back out
+-	const Real designX = oldX / loadScaleX;
+-	const Real designY = oldY / loadScaleY;
+-	const Real designW = size.x / loadScaleX;
+-	const Real designH = size.y / loadScaleY;
++	// what the window was authored at: remembered while the window stands where it was left,
++	// recovered by dividing the loader's own two scales back out when it does not
++	ControlBarUniformPlacement &place = theControlBarUniformPlacement[ win ];
++	if( place.known == FALSE || oldX != place.placedX || oldY != place.placedY ||
++			size.x != place.placedW || size.y != place.placedH )
++	{
++		place.designX = oldX / loadScaleX;
++		place.designY = oldY / loadScaleY;
++		place.designW = size.x / loadScaleX;
++		place.designH = size.y / loadScaleY;
++	}
+ 
+-	const Int newX = REAL_TO_INT_FLOOR( originX + designX * sx );
+-	const Int newY = REAL_TO_INT_FLOOR( originY + designY * sy );
++	const Int newX = REAL_TO_INT_FLOOR( originX + place.designX * sx );
++	const Int newY = REAL_TO_INT_FLOOR( originY + place.designY * sy );
++	const Int newW = REAL_TO_INT_CEIL( place.designW * sx );
++	const Int newH = REAL_TO_INT_CEIL( place.designH * sy );
+ 
+ 	win->winSetPosition( newX - newParentX, newY - newParentY );
+-	win->winSetSize( REAL_TO_INT_CEIL( designW * sx ), REAL_TO_INT_CEIL( designH * sy ) );
++	win->winSetSize( newW, newH );
++
++	place.known = TRUE;
++	place.placedX = newX;
++	place.placedY = newY;
++	place.placedW = newW;
++	place.placedH = newH;
+ 
+ 	for( GameWindow *child = win->winGetChild(); child; child = child->winGetNext() )
+ 		layoutUniformWindow( child, originX, originY, sx, sy, loadScaleX, loadScaleY,
+@@ -3000,7 +3052,7 @@ void ControlBar::placeInPanel( GameWindow *win, Int panel,
+ 	const Real dispH = (Real)TheDisplay->getHeight();
+ 	const Real loadScaleX = dispW / CONTROL_BAR_DESIGN_W;
+ 	const Real loadScaleY = dispH / CONTROL_BAR_DESIGN_H;
+-	const Real s = ControlBarUniformScale();
++	const Real s = ControlBarUniformScale() * controlBarUserScale( dispH );	///< plate shifts are design units: they grow with the bar
+ 	Real sx, sy, originX;
+ 	ControlBarHudPieceTransform( panel, dispW, dispH, &sx, &sy, &originX );
+ 
+@@ -3339,6 +3391,8 @@ void ControlBar::layoutPanels( void )
+ 	// the stages put the frame back here (setDefaultControlBarConfig), so it is wherever this layout left it
+ 	parent->winGetPosition( &m_defaultControlBarPosition.x, &m_defaultControlBarPosition.y );
+ 
++	m_barScaleLaidOut = TheGlobalData ? TheGlobalData->m_controlBarScale : 100;
++
+ }  // end layoutPanels
+ 
+ /// every place layoutPanels remembers for a window and everything under it, moved across by dx
+@@ -3945,6 +3999,7 @@ void ControlBar::initWindows( void )
+ 		// scaled panels before anything reads a position off it.
+ 		//
+ 		theControlBarPlacement.clear();
++		theControlBarUniformPlacement.clear();
+ 		layoutPanels();
+ 
+ 	m_contextParent[ CP_MASTER ]->winGetPosition(&m_defaultControlBarPosition.x, &m_defaultControlBarPosition.y);
+@@ -4380,6 +4435,17 @@ void ControlBar::update( void )
+ 		m_armyDrawerLayout->runUpdate();
+ 	}
+ 
++	// Command Bar Size moved (Accept in a match): the bar and the layouts hung off its scale
++	// stand at the new size at once, the radar refit below following the new bar
++	if( TheGlobalData->m_controlBarScale != m_barScaleLaidOut )
++	{
++		layoutPanels();
++		if( m_specialPowerShortcutParent != NULL )
++			ControlBarLayoutUniform( m_specialPowerShortcutParent, 1.0f, 1.0f );
++		if( m_scienceLayout != NULL )
++			ControlBarLayoutUniform( m_scienceLayout->getFirstWindow(), 0.5f, 0.0f );
++	}
++
+ 	// the scheme lays the bar out before the map is loaded, so the radar takes the map's shape here
+ 	// and its size here when Minimap Size moved
+ 	const Region3D *radarExtent = TheRadar->getMapExtent();
+diff --git a/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/GUICallbacks/Menus/OptionsMenu.cpp b/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/GUICallbacks/Menus/OptionsMenu.cpp
+index 555e676..1ef114c 100644
+--- a/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/GUICallbacks/Menus/OptionsMenu.cpp
++++ b/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/GUICallbacks/Menus/OptionsMenu.cpp
+@@ -2578,6 +2578,7 @@ static const SliderReadout TheSliderReadouts[] =
+ 	{ "OptionsMenu.wnd:SliderDragTolerance",	"OptionsMenu.wnd:ValueDragTolerance",			READOUT_NUMBER },
+ 	{ "OptionsMenu.wnd:SliderMenuTransitionSpeed",	"OptionsMenu.wnd:ValueMenuTransitionSpeed",	READOUT_PERCENT },
+ 	{ "OptionsMenu.wnd:SliderMinimapSize",	"OptionsMenu.wnd:ValueMinimapSize",				READOUT_PERCENT },
++	{ "OptionsMenu.wnd:SliderControlBarScale",	"OptionsMenu.wnd:ValueControlBarScale",		READOUT_PERCENT },
+ };
+ 
+ static const char *const TheTextureResolutionCaptions[] = { "GUI:Low", "GUI:Medium", "GUI:High" };
+diff --git a/GeneralsMD/Code/Tests/test_gameengine.cpp b/GeneralsMD/Code/Tests/test_gameengine.cpp
+index 31aa63a..6278054 100644
+--- a/GeneralsMD/Code/Tests/test_gameengine.cpp
++++ b/GeneralsMD/Code/Tests/test_gameengine.cpp
+@@ -25396,6 +25396,72 @@ TEST(controlbar_hud_scale_follows_the_screens_height)
+ 	CHECK_NEAR( ControlBarHudScaleFor( 2560, 1080 ), ControlBarHudScaleFor( 1920, 1080 ), 0.0001f );
+ }
+ 
++/* Command Bar Size: the player's percent as a multiplier on the piece transform.  100 is the bar
++	 as shipped, the slider's ends clamp, and the growth stops where the bar would pass 45% of the
++	 screen's height - the bar stands 196 of its 600 design lines tall, so the cap is a factor of
++	 45/32.67, ~1.378, at every resolution. */
++TEST(command_bar_size_factor_clamps_and_caps)
++{
++	CHECK_NEAR( ControlBarUserScaleFactorFor( 100, 720 ), 1.0f, 0.0001f );
++	CHECK_NEAR( ControlBarUserScaleFactorFor( 80, 720 ), 0.8f, 0.0001f );
++	CHECK_NEAR( ControlBarUserScaleFactorFor( 115, 720 ), 1.15f, 0.0001f );
++	CHECK_NEAR( ControlBarUserScaleFactorFor( 130, 720 ), 1.3f, 0.0001f );
++	CHECK_NEAR( ControlBarUserScaleFactorFor( 0, 720 ), 0.8f, 0.0001f );
++	CHECK_NEAR( ControlBarUserScaleFactorFor( 200, 720 ), 1.3776f, 0.001f );
++	CHECK_NEAR( ControlBarUserScaleFactorFor( 160, 720 ), 1.3776f, 0.001f );
++	CHECK_NEAR( ControlBarUserScaleFactorFor( 160, 2160 ), 1.3776f, 0.001f );
++	CHECK_NEAR( ControlBarUserScaleFactorFor( 120, 0 ), 1.0f, 0.0001f );
++}
++
++/* The transform at Louay's phone (1640x720): sy is the height over 600 times the factor, sx
++	 follows it at the art's aspect, and the cameo - authored 88x70 of 1920x1080, 36.67x38.89
++	 design units - lands at 59x47 as shipped and grows with the factor.  The sidebar layout
++	 keeps its own sizes: the factor does not apply there. */
++TEST(command_bar_size_scales_the_piece_transform)
++{
++	GlobalData *savedGlobals = TheWritableGlobalData;
++	if( savedGlobals == NULL )
++		TheWritableGlobalData = NEW GlobalData;
++	const Int savedLayout = TheWritableGlobalData->m_hudLayout;
++	const Int savedScale = TheWritableGlobalData->m_controlBarScale;
++	TheWritableGlobalData->m_hudLayout = HUD_LAYOUT_RETAIL;
++
++	struct Case { Int percent; Real sy; Real cameoW; Real cameoH; };
++	const Case cases[] = {
++		{ 100, 1.2f, 58.7f, 46.7f },
++		{ 115, 1.38f, 67.5f, 53.7f },
++		{ 130, 1.56f, 76.3f, 60.7f },
++		{ 160, 1.6531f, 80.8f, 64.3f },
++	};
++	for( Int i = 0; i < (Int)ARRAY_SIZE( cases ); i++ )
++	{
++		TheWritableGlobalData->m_controlBarScale = cases[ i ].percent;
++		Real sx, sy, originX;
++		ControlBarHudPieceTransform( ControlBar::CB_PANEL_CENTER, 1640.0f, 720.0f, &sx, &sy, &originX );
++		CHECK_NEAR( sy, cases[ i ].sy, 0.001f );
++		CHECK_NEAR( sx, sy * 4.0f / 3.0f, 0.001f );
++		CHECK_NEAR( 36.667f * sx, cases[ i ].cameoW, 0.2f );
++		CHECK_NEAR( 38.889f * sy, cases[ i ].cameoH, 0.2f );
++		// the bar's height never passes the cap
++		CHECK( 196.0f * sy <= 720.0f * CONTROL_BAR_HEIGHT_PERCENT / 100.0f + 0.5f );
++	}
++
++	// the sidebar places its own pieces: no factor there, whatever the slider says
++	TheWritableGlobalData->m_hudLayout = HUD_LAYOUT_SIDEBAR;
++	TheWritableGlobalData->m_controlBarScale = 160;
++	Real sx, sy, originX;
++	ControlBarHudPieceTransform( ControlBar::CB_PANEL_CENTER, 1640.0f, 720.0f, &sx, &sy, &originX );
++	CHECK_NEAR( sy, 1.2f, 0.001f );
++
++	TheWritableGlobalData->m_hudLayout = savedLayout;
++	TheWritableGlobalData->m_controlBarScale = savedScale;
++	if( savedGlobals == NULL )
++	{
++		delete TheWritableGlobalData;
++		TheWritableGlobalData = NULL;
++	}
++}
++
+ /* A health bar is drawn in raw pixels over a tank whose own size on screen is set by the camera,
+ 	 and the camera fills the screen's *height*.  So the bar has to follow the height too.  Measured
+ 	 off the width it was two and a half times too wide on a 32:9 screen: the bar of a barracks

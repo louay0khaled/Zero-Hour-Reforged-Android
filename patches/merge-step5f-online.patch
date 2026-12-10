@@ -1,0 +1,42 @@
+diff --git a/GeneralsMD/Android/app/src/main/java/io/github/olcayseygan/zerohourreforged/Channel.java b/GeneralsMD/Android/app/src/main/java/io/github/olcayseygan/zerohourreforged/Channel.java
+index 119921f..45aa11d 100644
+--- a/GeneralsMD/Android/app/src/main/java/io/github/olcayseygan/zerohourreforged/Channel.java
++++ b/GeneralsMD/Android/app/src/main/java/io/github/olcayseygan/zerohourreforged/Channel.java
+@@ -93,8 +93,19 @@ final class Channel {
+         }
+     }
+ 
+-    /** The newer APK the list offers, or null. */
++    /**
++     * The newer APK the list offers, or null. This fork never offers the original's APK: it is signed
++     * with another key, so the installer would refuse it, and the offer would also close ONLINE
++     * ("ONLINE waits for the update") on a build that can never take that update. The list itself is
++     * still read whole: the home screen's online gate and the server list stand on it. Fork builds
++     * arrive through the fork's own deliveries, as 5.0.1-5.0.4 did.
++     */
+     static Update check(Context context, JSONObject list, long installedCode) {
++        return null;
++    }
++
++    /** The offer logic as the original runs it, kept for the day this fork runs its own channel. */
++    static Update checkUpstream(Context context, JSONObject list, long installedCode) {
+         JSONArray android = list != null ? list.optJSONArray("android") : null;
+         if (android == null || android.length() == 0)
+             return null;
+diff --git a/build-android.sh b/build-android.sh
+index 941bd5f..60bfbef 100644
+--- a/build-android.sh
++++ b/build-android.sh
+@@ -108,6 +108,12 @@ fi
+ if [ -z "$CRASH_URL" ] && [ -e "$LAUNCHER/main.js" ]; then
+   CRASH_URL=$(sed -n "s/^const CRASH_REPORT_URL = '\([^']*\)'.*/\1/p" "$LAUNCHER/main.js" | tr -d '\r' | head -n 1)
+ fi
++# This fork ships the channel's public address and key (both are public: every desktop launcher
++# carries them), so the launcher's ONLINE server list works. Without them the home screen reads
++# "No internet" and no server is ever listed. The crash service stays off: this fork sends its
++# logs through its own button, not to the original's crash inbox.
++if [ -z "$CHANNEL_URL" ]; then CHANNEL_URL="https://zerohour.gg/gzhr/"; fi
++if [ -z "$CHANNEL_PUBKEY" ]; then CHANNEL_PUBKEY="MCowBQYDK2VwAyEAULHWWUbMshERaxDBh4DdzketwRGNucenBxywRJ9OjBI="; fi
+ channel_args=()
+ if [ -n "$CHANNEL_URL" ] && [ -n "$CHANNEL_PUBKEY" ]; then
+   channel_args+=("-PzhChannelUrl=$CHANNEL_URL" "-PzhChannelPubkey=$CHANNEL_PUBKEY")
