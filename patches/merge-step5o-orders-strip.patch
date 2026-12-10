@@ -1,0 +1,644 @@
+diff --git a/GeneralsMD/Code/GameEngine/Include/GameClient/ClassicTouch.h b/GeneralsMD/Code/GameEngine/Include/GameClient/ClassicTouch.h
+index 4856e9d..6af7a7a 100644
+--- a/GeneralsMD/Code/GameEngine/Include/GameClient/ClassicTouch.h
++++ b/GeneralsMD/Code/GameEngine/Include/GameClient/ClassicTouch.h
+@@ -173,4 +173,55 @@ inline ClassicRadarRelease ClassicTouch_classifyRadarRelease( UnsignedInt heldMs
+ 	return heldMs >= longPressMs ? CLASSIC_RADAR_LOOK : CLASSIC_RADAR_TAP;
+ }
+ 
++/// One cell of the touch order strip: the button's icon area and the label
++/// under it, in screen pixels.
++struct ClassicStripCell
++{
++	Int x, y;		///< the cell's top left
++	Int width;		///< the cell's width (icon and label share it)
++	Int iconHeight;	///< the button's height; the label takes the rest
++	Int height;		///< the cell's whole height
++};
++
++/// Lay the touch order strip out: a row of large cells standing on the
++/// control bar's top edge (barTop), right-aligned short of the powers tray
++/// (trayLeft, -1 when no tray stands there) so the two never overlap.  A
++/// cell is 56dp tall at 720p, scaled with the bar (barScale, the Command
++/// Bar Size setting), two thirds icon and one third label.  Fills up to
++/// four cells left to right and returns how many stand.  Pure arithmetic,
++/// so the geometry is testable off-device.
++inline Int ClassicTouch_stripLayout( Int screenWidth, Int screenHeight, Int barTop,
++	Int trayLeft, Int count, Real barScale, ClassicStripCell cells[ 4 ] )
++{
++	if( count <= 0 || screenWidth <= 0 || screenHeight <= 0 )
++		return 0;
++	if( count > 4 )
++		count = 4;
++	if( barScale < 0.5f )
++		barScale = 0.5f;
++	const Real dp = screenHeight / 720.0f * barScale;
++	const Int cellHeight = (Int)( 56.0f * dp + 0.5f );
++	const Int cellWidth = (Int)( 74.0f * dp + 0.5f );
++	const Int iconHeight = cellHeight * 2 / 3;
++	Int gap = (Int)( 6.0f * dp + 0.5f );
++	if( gap < 4 )
++		gap = 4;
++	const Int margin = gap + 2;
++	const Int right = ( trayLeft > 0 ? trayLeft - gap : screenWidth - margin );
++	const Int bottom = barTop - gap;
++	const Int top = bottom - cellHeight;
++	Int left = right - count * cellWidth - ( count - 1 ) * gap;
++	if( left < margin )
++		left = margin;
++	for( Int i = 0; i < count; ++i )
++	{
++		cells[ i ].x = left + i * ( cellWidth + gap );
++		cells[ i ].y = top;
++		cells[ i ].width = cellWidth;
++		cells[ i ].iconHeight = iconHeight;
++		cells[ i ].height = cellHeight;
++	}
++	return count;
++}
++
+ #endif // CLASSIC_TOUCH_H
+diff --git a/GeneralsMD/Code/GameEngine/Include/GameClient/ControlBar.h b/GeneralsMD/Code/GameEngine/Include/GameClient/ControlBar.h
+index d58684e..b251f1e 100644
+--- a/GeneralsMD/Code/GameEngine/Include/GameClient/ControlBar.h
++++ b/GeneralsMD/Code/GameEngine/Include/GameClient/ControlBar.h
+@@ -1305,6 +1305,7 @@ protected:
+ 	UnsignedInt m_trayLaidOutMask;								///< the slots arrangeSpecialPowerShortcutGrid stepped the tray for
+ 	const Image *const *m_trayLaidOutFor;				///< and the scheme pieces it used, NULL for the shipped column
+ 	Bool m_trayFramePlaced;												///< the frame stands at the stepped tray's box for this layout
++	Int m_trayPlacedBarTop;											///< the bar top the tray's foot last aligned to, -1 unplaced
+ 	enum { POWER_TRAY_FOOT_Y = 790 };							///< at 1080, where the tray stands: the top of the general's tab
+ 	void powerTrayMetrics( const Image *const *tray, ICoord2D *origin, ICoord2D *cell,
+ 												 Int *left, Int *top, Int *foot, Int *bottom );	///< see arrangeSpecialPowerShortcutGrid
+@@ -1639,12 +1640,25 @@ protected:
+ 	ObjectID m_orderPageObject;
+ 	void initTouchModeButtons( void );
+ 	Int collectTouchOrderButtons( const CommandButton *out[], Int maxCount ) const;
+-	/// put the order buttons on the bar populateCommand just filled: slot[] is what each
+-	/// cell holds (NULL = free), so a slot the set leaves empty is the only free one
++	/// the order buttons stand on their own strip above the bar now (updateTouchOrderStrip);
++	/// kept as the populate-time hook so the bar itself stays the stock set's
+ 	void addTouchOrderButtons( const CommandSet *commandSet, const CommandButton *slot[] );
+ 	void toggleOrderPage( void );
+ 	Bool isSelectionInFormation( void ) const;
+ 
++	// the touch order strip: four large labelled buttons in a row on the bar's top
++	// edge, right-aligned short of the powers tray, shown in the classic touch scheme
++	// whenever the selection can use one.  Runtime windows like the command tabs;
++	// barTop is the master window's live screen top, so the strip rides the bar's
++	// slide and its scale.
++	GameWindow *m_touchStripParent;
++	GameWindow *m_touchStripButtons[ 4 ];
++	GameWindow *m_touchStripLabels[ 4 ];
++	const CommandButton *m_touchStripShown[ 4 ];	///< the command each strip button holds
++	Int m_touchStripCount;							///< how many strip buttons stand
++	Bool m_touchStripLogged;						///< the strip's first-use line went out this match
++	void updateTouchOrderStrip( Int barTop, Bool visible );
++
+ 	// hold-to-read: the classic scheme reports the held finger's point while it stands on
+ 	// the bar, and the description popup is driven from it each frame (update)
+ 	Bool m_touchHoldActive;
+diff --git a/GeneralsMD/Code/GameEngine/Source/GameClient/ClassicTouch.cpp b/GeneralsMD/Code/GameEngine/Source/GameClient/ClassicTouch.cpp
+index 263be41..1e61c49 100644
+--- a/GeneralsMD/Code/GameEngine/Source/GameClient/ClassicTouch.cpp
++++ b/GeneralsMD/Code/GameEngine/Source/GameClient/ClassicTouch.cpp
+@@ -62,6 +62,32 @@ Int px( Real dp )
+ 	return REAL_TO_INT( dp * TouchUI_pixelsPerDp() );
+ }
+ 
++/// Each MYSOREZ feature names itself in the log the first time it fires in a
++/// match, so a device log proves the feature ran -- the owner's 5.0.7 verdict
++/// was that these features were invisible, and invisible is unprovable.
++enum FeatureLogBit
++{
++	FEATURE_TWO_FINGER_DESELECT = 1 << 0,
++	FEATURE_RADAR_ORDER = 1 << 1,
++	FEATURE_RADAR_LOOK = 1 << 2,
++	FEATURE_PLACEMENT_ROTATE = 1 << 3,
++	FEATURE_READ_HOLD = 1 << 4
++};
++UnsignedInt theFeatureLogMask = 0;
++UnsignedInt theFeatureLogFrame = 0;
++
++void logFeatureOnce( FeatureLogBit bit, const char *name )
++{
++	const UnsignedInt frame = TheGameLogic ? TheGameLogic->getFrame() : 0;
++	if( frame < theFeatureLogFrame )
++		theFeatureLogMask = 0;	///< a new match: the frame went backwards
++	theFeatureLogFrame = frame;
++	if( theFeatureLogMask & (UnsignedInt)bit )
++		return;
++	theFeatureLogMask |= (UnsignedInt)bit;
++	DEBUG_LOG(( "classic touch feature: %s\n", name ));
++}
++
+ Bool matchShown( void )
+ {
+ 	if( !ClassicTouch_enabled() )
+@@ -677,7 +703,10 @@ void ClassicTouch_pointerUp( Int64 id, Int x, Int y, UnsignedInt timeMs )
+ 				TheControlBar != NULL && TheControlBar->isBuildTooltipLayoutVisible() );
+ 			reportUiHold( 0, 0, FALSE );
+ 			if( readHold )
++			{
++				logFeatureOnce( FEATURE_READ_HOLD, "hold-to-read" );
+ 				withdrawReadButtonPress();
++			}
+ 			mouseMove( x, y, timeMs );
+ 			mouseButton( FALSE, FALSE, x, y, 1, timeMs );
+ 			break;
+@@ -693,9 +722,15 @@ void ClassicTouch_pointerUp( Int64 id, Int x, Int y, UnsignedInt timeMs )
+ 			const ClassicRadarRelease release = ClassicTouch_classifyRadarRelease(
+ 				timeMs - done.downTime, movedPx( done ), px( SLOP_DP ), RADAR_LOOK_MS );
+ 			if( release == CLASSIC_RADAR_TAP )
++			{
++				logFeatureOnce( FEATURE_RADAR_ORDER, "radar tap order" );
+ 				clickPair( FALSE, x, y, 1, timeMs );	///< the radar callback orders or looks
++			}
+ 			else if( release == CLASSIC_RADAR_LOOK )
++			{
++				logFeatureOnce( FEATURE_RADAR_LOOK, "radar hold look" );
+ 				radarLookAt( done.downAt.x, done.downAt.y );
++			}
+ 			// a drag already carried the look with the finger
+ 			theLastSelectTapMs = 0;
+ 			break;
+@@ -704,6 +739,7 @@ void ClassicTouch_pointerUp( Int64 id, Int x, Int y, UnsignedInt timeMs )
+ 		case FINGER_PLACE:
+ 			if( done.placeAnchored )
+ 			{
++				logFeatureOnce( FEATURE_PLACEMENT_ROTATE, "placement rotation" );
+ 				// the up commits the placement at the dragged angle, or
+ 				// resets the anchor to try again if the spot is illegal
+ 				// -- exactly a real mouse press-drag-release
+@@ -735,6 +771,7 @@ void ClassicTouch_pointerUp( Int64 id, Int x, Int y, UnsignedInt timeMs )
+ 				if( ClassicTouch_isTwoFingerTap( timeMs - theGestureStartMs, midMoved,
+ 						spreadNow, theGestureSpread, px( SLOP_DP ) ) )
+ 				{
++					logFeatureOnce( FEATURE_TWO_FINGER_DESELECT, "two-finger deselect" );
+ 					if( TheInGameUI->getGUICommand() != NULL || TheInGameUI->getPendingPlaceType() != NULL
+ 							|| TheInGameUI->isOrderKeyArmed() || TheInGameUI->isSignalArmed() )
+ 						clickPair( TRUE, mid.x, mid.y, 1, timeMs );	///< back out of the armed command
+diff --git a/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/ControlBar/ControlBar.cpp b/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/ControlBar/ControlBar.cpp
+index e0b6c67..8fc0d64 100644
+--- a/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/ControlBar/ControlBar.cpp
++++ b/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/ControlBar/ControlBar.cpp
+@@ -2170,6 +2170,16 @@ ControlBar::ControlBar( void )
+ 	m_touchBuilderMoreButton = NULL;
+ 	m_touchBuilderBackButton = NULL;
+ 	m_orderPageObject = INVALID_ID;
++	m_touchStripParent = NULL;
++	m_touchStripCount = 0;
++	m_touchStripLogged = FALSE;
++	m_trayPlacedBarTop = -1;
++	for( i = 0; i < 4; i++ )
++	{
++		m_touchStripButtons[ i ] = NULL;
++		m_touchStripLabels[ i ] = NULL;
++		m_touchStripShown[ i ] = NULL;
++	}
+ 	m_touchHoldActive = FALSE;
+ 	m_touchHoldPoint.x = m_touchHoldPoint.y = 0;
+ 
+@@ -3912,6 +3922,16 @@ void ControlBar::shutdownWindows( void )
+ 	m_touchBuilderMoreButton = NULL;
+ 	m_touchBuilderBackButton = NULL;
+ 	m_orderPageObject = INVALID_ID;
++	m_touchStripParent = NULL;
++	m_touchStripCount = 0;
++	m_touchStripLogged = FALSE;
++	m_trayPlacedBarTop = -1;
++	for( Int s = 0; s < 4; s++ )
++	{
++		m_touchStripButtons[ s ] = NULL;
++		m_touchStripLabels[ s ] = NULL;
++		m_touchStripShown[ s ] = NULL;
++	}
+ 	m_touchHoldActive = FALSE;
+ 	m_touchHoldPoint.x = m_touchHoldPoint.y = 0;
+ 
+@@ -4435,13 +4455,48 @@ void ControlBar::update( void )
+ 		m_armyDrawerLayout->runUpdate();
+ 	}
+ 
++	// the touch order strip stands on the bar's top edge and rides its slide; the
++	// powers tray's foot aligns to that same top edge, so a bar that moved (slide,
++	// scale) re-places the tray
++	{
++		Player *local = ThePlayerList ? ThePlayerList->getLocalPlayer() : NULL;
++		const Bool gameplayActive = !( TheShell && TheShell->isShellActive() )
++			&& TheGameLogic && TheGameLogic->isInGame() && !TheGameLogic->isInShellGame()
++			&& !TheGameLogic->isInReplayGame() && TheGameLogic->getFrame() > 0
++			&& local != NULL && local->isPlayerActive();
++		GameWindow *master = m_contextParent[ CP_MASTER ];
++		const Bool visible = gameplayActive && master != NULL && !master->winIsHidden();
++		Int barTop = TheDisplay ? TheDisplay->getHeight() : 0;
++		if( master != NULL )
++		{
++			Int barX;
++			master->winGetScreenPosition( &barX, &barTop );
++		}
++		// a minimised bar stands at the screen's foot: the strip goes with it
++		const Bool barUp = TheDisplay == NULL || barTop <= TheDisplay->getHeight() - 100;
++		updateTouchOrderStrip( barTop, visible && barUp );
++		if( !m_sidebarLayout && m_specialPowerShortcutParent != NULL
++				&& master != NULL && barTop != m_trayPlacedBarTop )
++		{
++			m_trayFramePlaced = FALSE;
++			arrangeSpecialPowerShortcutGrid();
++			m_trayPlacedBarTop = barTop;	///< arrange may decline (no tray pieces): do not retry every frame
++		}
++	}
++
+ 	// Command Bar Size moved (Accept in a match): the bar and the layouts hung off its scale
+ 	// stand at the new size at once, the radar refit below following the new bar
+ 	if( TheGlobalData->m_controlBarScale != m_barScaleLaidOut )
+ 	{
+ 		layoutPanels();
+ 		if( m_specialPowerShortcutParent != NULL )
++		{
+ 			ControlBarLayoutUniform( m_specialPowerShortcutParent, 1.0f, 1.0f );
++			// the tray's foot re-aligns to the bar's new top at the new scale
++			m_trayFramePlaced = FALSE;
++			m_trayPlacedBarTop = -1;
++			arrangeSpecialPowerShortcutGrid();
++		}
+ 		if( m_scienceLayout != NULL )
+ 			ControlBarLayoutUniform( m_scienceLayout->getFirstWindow(), 0.5f, 0.0f );
+ 	}
+@@ -7329,6 +7384,7 @@ void ControlBar::arrangeSpecialPowerShortcutGrid( void )
+ 	ICoord2D origin, cell;
+ 	Int left, top, foot, bottom;
+ 	powerTrayMetrics( tray, &origin, &cell, &left, &top, &foot, &bottom );
++	m_trayPlacedBarTop = bottom;
+ 	// the Classic layout's single column, in the same tray as the stacked one
+ 	const Bool column = powerTrayColumns() == 1;
+ 	// the world's right edge: the HudWidth area's, the screen's at Full.  Short of the screen's edge
+@@ -7453,7 +7509,8 @@ void ControlBar::rearrangeSpecialPowerShortcutGrid( void )
+ void ControlBar::powerTrayMetrics( const Image *const *tray, ICoord2D *origin, ICoord2D *cell,
+ 																	 Int *left, Int *top, Int *foot, Int *bottom )
+ {
+-	const Real k = TheDisplay->getHeight() / 1080.0f;
++	// the tray stands at the bar's scale, like the bar it sits on
++	const Real k = TheDisplay->getHeight() / 1080.0f * TheGlobalData->m_controlBarScale;
+ 	cell->x = REAL_TO_INT_CEIL( tray[ ControlBarScheme::TRAY_CELL ]->getImageWidth() * k );
+ 	cell->y = REAL_TO_INT_CEIL( tray[ ControlBarScheme::TRAY_CELL ]->getImageHeight() * k );
+ 	const Image *edgeLeft = tray[ ControlBarScheme::TRAY_EDGE_LEFT ];
+@@ -7465,7 +7522,17 @@ void ControlBar::powerTrayMetrics( const Image *const *tray, ICoord2D *origin, I
+ 
+ 	const Int cols = powerTrayColumns();
+ 	const Int rows = ( MAX_SPECIAL_POWER_SHORTCUTS + cols - 1 ) / cols;
+-	*bottom =TheDisplay->getHeight() - REAL_TO_INT( ( 1080 - POWER_TRAY_FOOT_Y ) * k );
++	// the tray's foot stands exactly on the bar's top edge, at every bar scale
++	// and through its slide: the master window's live screen top.  The fixed
++	// 1080-relative foot covered the bar whenever Command Bar Size grew it.
++	GameWindow *master = m_contextParent[ CP_MASTER ];
++	if( master != NULL )
++	{
++		Int barX;
++		master->winGetScreenPosition( &barX, bottom );
++	}
++	else
++		*bottom = TheDisplay->getHeight() - REAL_TO_INT( ( 1080 - POWER_TRAY_FOOT_Y ) * k );
+ 	HudLayoutRects hud;
+ 	getHudLayoutRects( &hud );
+ 	origin->x = hud.play.hi.x - powerTrayClosingEdge( hud, *left ) - cols * cell->x - *left;
+diff --git a/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/ControlBar/ControlBarCommand.cpp b/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/ControlBar/ControlBarCommand.cpp
+index 259ce09..d5c297b 100644
+--- a/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/ControlBar/ControlBarCommand.cpp
++++ b/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/ControlBar/ControlBarCommand.cpp
+@@ -64,6 +64,7 @@
+ #include "GameClient/GameWindow.h"
+ #include "GameClient/GameWindowManager.h"
+ #include "GameClient/GadgetPushButton.h"
++#include "GameClient/GadgetStaticText.h"
+ #include "GameClient/HotKey.h"
+ #include "GameClient/Image.h"
+ #include "GameClient/GroupPanel.h"
+@@ -3217,119 +3218,187 @@ static ObjectID orderPageKey( void )
+ //-------------------------------------------------------------------------------------------------
+ void ControlBar::addTouchOrderButtons( const CommandSet *commandSet, const CommandButton *slot[] )
+ {
+-	if( !ClassicTouch_enabled() )
++	// The order buttons stand on their own strip above the bar now
++	// (updateTouchOrderStrip).  In the grid they hid: a free cell is one
++	// unlabelled picture among the set's own, and on a builder's bar or a
++	// transport they waited behind a page arrow nobody found -- on the
++	// device the owner saw none of them.  The bar stays the stock set's.
++	(void)commandSet;
++	(void)slot;
++	m_orderPageObject = INVALID_ID;
++}
++
++//-------------------------------------------------------------------------------------------------
++/** The strip's system: a press on a strip button is a press on a command
++	button, through the same door the bar's own buttons use. */
++//-------------------------------------------------------------------------------------------------
++/// The label under a strip button is part of the button: a tap on the words
++/// presses it, through the same door as a tap on the picture.
++static WindowMsgHandledType touchStripLabelInput( GameWindow *window, UnsignedInt msg, WindowMsgData mData1, WindowMsgData mData2 )
++{
++	(void)mData1; (void)mData2;
++	if( msg == GWM_LEFT_DOWN )
++		return MSG_HANDLED;
++	if( msg == GWM_LEFT_UP )
+ 	{
+-		m_orderPageObject = INVALID_ID;
+-		return;
++		GameWindow *button = (GameWindow *)window->winGetUserData();
++		if( button != NULL )
++			TheControlBar->processContextSensitiveButtonClick( button, GBM_SELECTED );
++		return MSG_HANDLED;
+ 	}
++	return MSG_IGNORED;
++}
+ 
+-	const CommandButton *wanted[ 4 ];
+-	const Int count = collectTouchOrderButtons( wanted, 4 );
+-	if( count == 0 )
++static WindowMsgHandledType touchStripSystem( GameWindow *window, UnsignedInt msg, WindowMsgData mData1, WindowMsgData mData2 )
++{
++	if( msg == GBM_SELECTED || msg == GBM_SELECTED_RIGHT )
+ 	{
+-		m_orderPageObject = INVALID_ID;
+-		return;
++		TheControlBar->processContextSensitiveButtonClick( (GameWindow *)mData1, (GadgetGameMessage)msg );
++		return MSG_HANDLED;
+ 	}
++	return GameWinDefaultSystem( window, msg, mData1, mData2 );
++}
+ 
+-	// the page arrow goes in the bar's last cell, whatever the layout: the highest slot
+-	// that has a window
+-	Int pageSlot = -1;
+-	for( Int i = MAX_COMMANDS_PER_SET - 1; i >= 0 && pageSlot < 0; --i )
+-		if( m_commandWindows[ i ] != NULL )
+-			pageSlot = i;
+-	if( pageSlot < 0 )
++//-------------------------------------------------------------------------------------------------
++/** The touch order strip: the classic scheme's four order buttons as large
++	labelled cells in a row on the bar's top edge, right-aligned short of
++	the powers tray.  Shown while gameplay runs and the selection can use
++	one (collectTouchOrderButtons); each button stands only while it
++	applies.  barTop is the master window's live screen top, so the strip
++	rides the bar's slide and stands at its scale. */
++//-------------------------------------------------------------------------------------------------
++void ControlBar::updateTouchOrderStrip( Int barTop, Bool visible )
++{
++	if( !visible || !ClassicTouch_enabled() || TheDisplay == NULL )
++	{
++		if( m_touchStripParent != NULL )
++			m_touchStripParent->winHide( TRUE );
++		m_touchStripCount = 0;
+ 		return;
+-	const Int PAGE_SLOT = pageSlot;
++	}
+ 
+-	Int freeSlots[ 11 ];
+-	Int freeCount = 0;
+-	for( Int k = 0; k < ClassicTouch_orderSlotCount(); ++k )
++	const CommandButton *wanted[ 4 ];
++	const Int count = collectTouchOrderButtons( wanted, 4 );
++	if( count == 0 )
+ 	{
+-		const Int i = ClassicTouch_preferredOrderSlot( k );
+-		if( i >= 0 && i < MAX_COMMANDS_PER_SET && m_commandWindows[ i ] != NULL
+-				&& commandSet->getCommandButton( i ) == NULL )
+-			freeSlots[ freeCount++ ] = i;
++		if( m_touchStripParent != NULL )
++			m_touchStripParent->winHide( TRUE );
++		m_touchStripCount = 0;
++		return;
+ 	}
+ 
+-	if( !ClassicTouch_orderPageNeeded( isBuilderCommandSet( commandSet ), freeCount, count ) )
++	// made on first use, and again whenever the window manager has thrown them away
++	if( m_touchStripParent == NULL )
+ 	{
+-		m_orderPageObject = INVALID_ID;
+-		for( Int b = 0; b < count; ++b )
++		m_touchStripParent = TheWindowManager->winCreate( NULL,
++			WIN_STATUS_ENABLED | WIN_STATUS_HIDDEN | WIN_STATUS_ABOVE, 0, 0, 1, 1, touchStripSystem );
++		if( m_touchStripParent == NULL )
++			return;
++		m_touchStripParent->winSetDrawFunc( drawNoCommandTabParent );
++		m_touchStripParent->winSetInputFunc( GameWinBlockInput );
++		for( Int i = 0; i < 4; ++i )
+ 		{
+-			GameWindow *win = m_commandWindows[ freeSlots[ b ] ];
+-			win->winHide( FALSE );
+-			win->winEnable( TRUE );
+-			setControlCommand( win, wanted[ b ] );
++			WinInstanceData inst;
++			inst.init();
++			BitSet( inst.m_style, GWS_PUSH_BUTTON | GWS_MOUSE_TRACK );
++			m_touchStripButtons[ i ] = TheWindowManager->gogoGadgetPushButton( m_touchStripParent,
++				WIN_STATUS_ENABLED | WIN_STATUS_IMAGE, 0, 0, 1, 1, &inst, NULL, TRUE );
++			if( m_touchStripButtons[ i ] != NULL )
++				GadgetButtonSetAltSound( m_touchStripButtons[ i ], "GUICommandBarClick" );
++
++			TextData textData;
++			textData.centered = 1;
++			WinInstanceData labelInst;
++			labelInst.init();
++			labelInst.m_style = GWS_STATIC_TEXT | GWS_MOUSE_TRACK;
++			m_touchStripLabels[ i ] = TheWindowManager->gogoGadgetStaticText( m_touchStripParent,
++				WIN_STATUS_ENABLED, 0, 0, 1, 1, &labelInst, &textData, NULL, TRUE );
++			if( m_touchStripLabels[ i ] != NULL )
++			{
++				m_touchStripLabels[ i ]->winSetInputFunc( touchStripLabelInput );
++				m_touchStripLabels[ i ]->winSetUserData( m_touchStripButtons[ i ] );
++				m_touchStripLabels[ i ]->winSetEnabledTextColors(
++					TheWindowManager->winMakeColor( 255, 255, 255, 255 ),
++					TheWindowManager->winMakeColor( 0, 0, 0, 255 ) );
++			}
++			m_touchStripShown[ i ] = NULL;
+ 		}
+-		return;
+ 	}
+ 
+-	GameWindow *pageWin = m_commandWindows[ PAGE_SLOT ];
+-	if( m_touchBuilderMoreButton == NULL || m_touchBuilderBackButton == NULL )
+-		return;
+-
+-	// what the set keeps in the arrow's cell moves to a free cell, bottom row first (odd
+-	// indices), then the top row from the right. A full set has none: then it goes to the
+-	// second page, first, ahead of the orders
+-	const CommandButton *moved = slot[ PAGE_SLOT ];
+-	const Bool movedShown = moved != NULL && !pageWin->winIsHidden();
+-	Int moveTarget = -1;
+-	if( movedShown )
+-	{
+-		static const Int moveSlots[] = { 11, 9, 7, 5, 3, 1, 12, 10, 8, 6, 4, 2, 0 };
+-		for( size_t k = 0; k < ARRAY_SIZE( moveSlots ) && moveTarget < 0; ++k )
+-		{
+-			const Int i = moveSlots[ k ];
+-			if( i != PAGE_SLOT && i < MAX_COMMANDS_PER_SET && m_commandWindows[ i ]
+-					&& commandSet->getCommandButton( i ) == NULL )
+-				moveTarget = i;
+-		}
++	// the tray's left edge, so the strip ends short of it
++	Int trayLeft = -1;
++	if( m_specialPowerShortcutParent != NULL && !m_specialPowerShortcutParent->winIsHidden()
++			&& countVisibleSpecialPowerShortcuts() > 0 )
++	{
++		Int tx, ty;
++		m_specialPowerShortcutParent->winGetScreenPosition( &tx, &ty );
++		if( tx < TheDisplay->getWidth() )
++			trayLeft = tx;
+ 	}
+-	const CommandButton *overflow = ( movedShown && moveTarget < 0 ) ? moved : NULL;
+ 
+-	const ObjectID key = orderPageKey();
+-	if( key != INVALID_ID && m_orderPageObject == key )
++	ClassicStripCell cells[ 4 ];
++	const Int placed = ClassicTouch_stripLayout( TheDisplay->getWidth(), TheDisplay->getHeight(),
++		barTop, trayLeft, count, TheGlobalData->m_controlBarScale, cells );
++	if( placed == 0 )
+ 	{
+-		for( Int i = 0; i < MAX_COMMANDS_PER_SET; ++i )
+-			if( m_commandWindows[ i ] )
+-				m_commandWindows[ i ]->winHide( TRUE );
++		m_touchStripParent->winHide( TRUE );
++		m_touchStripCount = 0;
++		return;
++	}
+ 
+-		const CommandButton *pageTwo[ 5 ];
+-		Int pageTwoCount = 0;
+-		if( overflow != NULL )
+-			pageTwo[ pageTwoCount++ ] = overflow;
+-		for( Int b = 0; b < count; ++b )
+-			pageTwo[ pageTwoCount++ ] = wanted[ b ];
++	m_touchStripParent->winHide( FALSE );
++	m_touchStripParent->winSetPosition( cells[ 0 ].x, cells[ 0 ].y );
++	m_touchStripParent->winSetSize( cells[ placed - 1 ].x + cells[ placed - 1 ].width - cells[ 0 ].x,
++		cells[ 0 ].height );
+ 
+-		Int cell = 0;
+-		for( Int b = 0; b < pageTwoCount && cell < PAGE_SLOT; ++b, ++cell )
++	for( Int i = 0; i < 4; ++i )
++	{
++		GameWindow *button = m_touchStripButtons[ i ];
++		GameWindow *label = m_touchStripLabels[ i ];
++		if( button == NULL )
++			continue;
++		if( i >= placed )
+ 		{
+-			GameWindow *win = m_commandWindows[ cell ];
+-			if( win == NULL )
+-				continue;
+-			win->winHide( FALSE );
+-			win->winEnable( TRUE );
+-			setControlCommand( win, pageTwo[ b ] );
++			button->winHide( TRUE );
++			if( label != NULL )
++				label->winHide( TRUE );
++			m_touchStripShown[ i ] = NULL;
++			continue;
+ 		}
+-
+-		pageWin->winHide( FALSE );
+-		pageWin->winEnable( TRUE );
+-		setControlCommand( pageWin, m_touchBuilderBackButton );
+-		return;
++		button->winHide( FALSE );
++		button->winEnable( TRUE );
++		button->winSetPosition( cells[ i ].x - cells[ 0 ].x, 0 );
++		button->winSetSize( cells[ i ].width, cells[ i ].iconHeight );
++		if( label != NULL )
++		{
++			label->winHide( FALSE );
++			label->winSetPosition( cells[ i ].x - cells[ 0 ].x, cells[ i ].iconHeight );
++			label->winSetSize( cells[ i ].width, cells[ i ].height - cells[ i ].iconHeight );
++		}
++		if( m_touchStripShown[ i ] != wanted[ i ] )
++		{
++			setControlCommand( button, wanted[ i ] );
++			if( label != NULL && TheGameText != NULL )
++				GadgetStaticTextSetText( label, TheGameText->fetch( wanted[ i ]->getTextLabel() ) );
++			m_touchStripShown[ i ] = wanted[ i ];
++		}
++		// check-like: lit while its mode is on, as on the bar
++		Bool active = FALSE;
++		if( wanted[ i ] == m_touchForceAttackButton )
++			active = TheInGameUI != NULL && TheInGameUI->isInForceAttackMode();
++		else if( wanted[ i ] == m_touchWaypointButton )
++			active = TheInGameUI != NULL && TheInGameUI->isInWaypointMode();
++		else if( wanted[ i ] == m_touchFormationButton )
++			active = isSelectionInFormation();
++		GadgetCheckLikeButtonSetVisualCheck( button, active );
+ 	}
+-	m_orderPageObject = INVALID_ID;
++	m_touchStripCount = placed;
+ 
+-	if( moveTarget >= 0 )
++	if( !m_touchStripLogged )
+ 	{
+-		GameWindow *win = m_commandWindows[ moveTarget ];
+-		win->winHide( FALSE );
+-		win->winEnable( TRUE );
+-		setControlCommand( win, moved );
++		m_touchStripLogged = TRUE;
++		DEBUG_LOG(( "touch order strip: %d buttons\n", placed ));
+ 	}
+-
+-	pageWin->winHide( FALSE );
+-	pageWin->winEnable( TRUE );
+-	setControlCommand( pageWin, m_touchBuilderMoreButton );
+ }
+ 
+ //-------------------------------------------------------------------------------------------------
+diff --git a/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/ControlBar/ControlBarCommandProcessing.cpp b/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/ControlBar/ControlBarCommandProcessing.cpp
+index 0571d5c..b2c28c3 100644
+--- a/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/ControlBar/ControlBarCommandProcessing.cpp
++++ b/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/ControlBar/ControlBarCommandProcessing.cpp
+@@ -981,6 +981,7 @@ CBCommandStatus ControlBar::processCommandUI( GameWindow *control,
+ 				break;
+ 			const Bool enable = !TheInGameUI->isInWaypointMode();
+ 			TheInGameUI->setWaypointMode( enable );
++			DEBUG_LOG(( "classic touch feature: waypoint mode %s\n", enable ? "on" : "off" ));
+ 			if( enable )
+ 				TheInGameUI->setForceAttackMode( FALSE );
+ 			break;
+diff --git a/GeneralsMD/Code/Tests/test_gameengine.cpp b/GeneralsMD/Code/Tests/test_gameengine.cpp
+index 21f8379..51d0bdf 100644
+--- a/GeneralsMD/Code/Tests/test_gameengine.cpp
++++ b/GeneralsMD/Code/Tests/test_gameengine.cpp
+@@ -12292,6 +12292,37 @@ TEST(android_defaults_to_the_classic_touch_scheme)
+ 	TheWritableGlobalData = saved;
+ }
+ 
++TEST(touch_order_strip_stands_on_the_bar_short_of_the_tray)
++{
++	// the owner's phone: 1640x720, the bar's top at 560, the tray from 1500
++	ClassicStripCell cells[ 4 ];
++	const Int placed = ClassicTouch_stripLayout( 1640, 720, 560, 1500, 4, 1.0f, cells );
++	CHECK_EQ( placed, 4 );
++	// 56dp tall at 720p, two thirds of it the icon
++	CHECK_EQ( cells[ 0 ].height, 56 );
++	CHECK_EQ( cells[ 0 ].iconHeight, 37 );
++	// the strip's foot stands above the bar's top, never on it
++	CHECK( cells[ 0 ].y + cells[ 0 ].height < 560 );
++	// and its right edge ends short of the tray
++	CHECK( cells[ 3 ].x + cells[ 3 ].width < 1500 );
++	// left to right, no overlap
++	for( Int i = 1; i < 4; ++i )
++		CHECK( cells[ i ].x >= cells[ i - 1 ].x + cells[ i - 1 ].width );
++	// no tray: right-aligned to the screen's margin
++	const Int placedNoTray = ClassicTouch_stripLayout( 1640, 720, 560, -1, 2, 1.0f, cells );
++	CHECK_EQ( placedNoTray, 2 );
++	CHECK( cells[ 1 ].x + cells[ 1 ].width > 1500 );
++	CHECK( cells[ 1 ].x + cells[ 1 ].width <= 1640 );
++	// the bar's scale grows the strip with it
++	const Int placedBig = ClassicTouch_stripLayout( 1640, 720, 460, 1400, 4, 1.6f, cells );
++	CHECK_EQ( placedBig, 4 );
++	CHECK_EQ( cells[ 0 ].height, 90 );
++	CHECK( cells[ 0 ].y + cells[ 0 ].height < 460 );
++	CHECK( cells[ 3 ].x + cells[ 3 ].width < 1400 );
++	// nothing to show, nothing placed
++	CHECK_EQ( ClassicTouch_stripLayout( 1640, 720, 560, -1, 0, 1.0f, cells ), 0 );
++}
++
+ TEST(classic_tap_resolution_follows_the_mysorez_order)
+ {
+ 	// an armed command takes every tap, whatever stands under it

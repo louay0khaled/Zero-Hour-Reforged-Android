@@ -1,0 +1,95 @@
+diff --git a/GeneralsMD/Android/app/src/main/java/io/github/olcayseygan/zerohourreforged/ZeroHourActivity.java b/GeneralsMD/Android/app/src/main/java/io/github/olcayseygan/zerohourreforged/ZeroHourActivity.java
+index 9058ab1..8dbdaf9 100644
+--- a/GeneralsMD/Android/app/src/main/java/io/github/olcayseygan/zerohourreforged/ZeroHourActivity.java
++++ b/GeneralsMD/Android/app/src/main/java/io/github/olcayseygan/zerohourreforged/ZeroHourActivity.java
+@@ -191,7 +191,9 @@ public class ZeroHourActivity extends SDLActivity {
+             case "uk": return "ukrainian";
+             case "ru": return "russian";
+             case "fr": return "french";
+-            case "ar": return "arabic";
++            // Arabic is an explicit choice in the game's language settings, not the
++            // locale default (owner, 2026-12-10): English until the player switches
++            case "ar": return "english";
+             default: return "english";
+         }
+     }
+diff --git a/GeneralsMD/Code/Data/Arabic/Generals.str b/GeneralsMD/Code/Data/Arabic/Generals.str
+index 2447bb1..e24d5d1 100644
+--- a/GeneralsMD/Code/Data/Arabic/Generals.str
++++ b/GeneralsMD/Code/Data/Arabic/Generals.str
+@@ -37817,3 +37817,7 @@ END
+ OPTIONNAME:OnlineIP
+ "عنوان IP للاتصال المباشر"
+ END
++
++OPTIONNAME:Language
++"اللغة"
++END
+diff --git a/GeneralsMD/Code/Data/Arabic/Language.ini b/GeneralsMD/Code/Data/Arabic/Language.ini
+index fa5924e..2bbed60 100644
+--- a/GeneralsMD/Code/Data/Arabic/Language.ini
++++ b/GeneralsMD/Code/Data/Arabic/Language.ini
+@@ -4,7 +4,7 @@
+ ; Font sizes mirror the retail English definition, text fonts one point
+ ; larger: Naskh's x-height is smaller than Arial's at the same size.
+ Language
+-  UnicodeFontName = Noto Naskh Arabic
++  UnicodeFontName = "Noto Naskh Arabic"
+   LocalFontFile = Data\Arabic\Fonts\NotoNaskhArabic-Regular.ttf
+   LocalFontFile = Data\Arabic\Fonts\NotoNaskhArabic-Bold.ttf
+   MilitaryCaptionSpeed = 60
+diff --git a/GeneralsMD/Code/Data/Patch.str b/GeneralsMD/Code/Data/Patch.str
+index 19dc784..56198b6 100644
+--- a/GeneralsMD/Code/Data/Patch.str
++++ b/GeneralsMD/Code/Data/Patch.str
+@@ -11542,3 +11542,7 @@ END
+ OPTIONNAME:OnlineIP
+ "Online IP"
+ END
++
++OPTIONNAME:Language
++"Language"
++END
+diff --git a/GeneralsMD/Code/Data/Turkish/Generals.str b/GeneralsMD/Code/Data/Turkish/Generals.str
+index 8a25c34..ad47f6d 100644
+--- a/GeneralsMD/Code/Data/Turkish/Generals.str
++++ b/GeneralsMD/Code/Data/Turkish/Generals.str
+@@ -25688,3 +25688,7 @@ END
+ OPTIONNAME:OnlineIP
+ "Çevrimiçi IP"
+ END
++
++OPTIONNAME:Language
++"Dil"
++END
+diff --git a/GeneralsMD/Code/Tests/test_glyph_rasteriser.cpp b/GeneralsMD/Code/Tests/test_glyph_rasteriser.cpp
+index 8dde3ec..4b5187f 100644
+--- a/GeneralsMD/Code/Tests/test_glyph_rasteriser.cpp
++++ b/GeneralsMD/Code/Tests/test_glyph_rasteriser.cpp
+@@ -430,6 +430,26 @@ TEST(glyph_rasteriser_draws_on_the_baseline_from_the_origin)
+ 	CHECK_EQ( ink, 0 );
+ }
+ 
++TEST(arabic_language_ini_unicode_font_name_is_quoted_full_family)
++{
++	// Regression (device, 5.0.6/5.0.7): UnicodeFontName unquoted parsed as the
++	// first token only ("Noto"), the alternate unicode font fell back to Roboto,
++	// and every Arabic glyph drew as a hollow box.  The INI value must stay a
++	// quoted full family name that the rasteriser can find.
++	FILE *f = fopen( "GeneralsMD/Code/Data/Arabic/Language.ini", "rb" );
++	CHECK( f != NULL );
++	char buf[8192];
++	const size_t n = fread( buf, 1, sizeof( buf ) - 1, f );
++	fclose( f );
++	buf[n] = 0;
++	const char *line = strstr( buf, "UnicodeFontName" );
++	CHECK( line != NULL );
++	CHECK( strstr( line, "\"Noto Naskh Arabic\"" ) != NULL );
++	char path[1024];
++	CHECK( GlyphRasteriserClass::Register_Font_File( "GeneralsMD/Code/Data/Arabic/Fonts/NotoNaskhArabic-Regular.ttf" ) );
++	CHECK( GlyphRasteriserClass::Find_Font_File( "Noto Naskh Arabic", false, path, sizeof( path ) ) );
++}
++
+ TEST(glyph_rasteriser_arabic_registered_font_renders_presentation_forms)
+ {
+ 	// The Arabic language definition's own font (merge step 5e): registered by file,

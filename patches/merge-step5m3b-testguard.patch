@@ -1,0 +1,18 @@
+diff --git a/GeneralsMD/Code/Tests/test_glyph_rasteriser.cpp b/GeneralsMD/Code/Tests/test_glyph_rasteriser.cpp
+index 4b5187f..5742cb8 100644
+--- a/GeneralsMD/Code/Tests/test_glyph_rasteriser.cpp
++++ b/GeneralsMD/Code/Tests/test_glyph_rasteriser.cpp
+@@ -437,7 +437,13 @@ TEST(arabic_language_ini_unicode_font_name_is_quoted_full_family)
+ 	// and every Arabic glyph drew as a hollow box.  The INI value must stay a
+ 	// quoted full family name that the rasteriser can find.
+ 	FILE *f = fopen( "GeneralsMD/Code/Data/Arabic/Language.ini", "rb" );
++	if( f == NULL )
++		f = fopen( "../merge-work/GeneralsMD/Code/Data/Arabic/Language.ini", "rb" );
++	if( f == NULL )
++		f = fopen( "../../merge-work/GeneralsMD/Code/Data/Arabic/Language.ini", "rb" );
+ 	CHECK( f != NULL );
++	if( f == NULL )
++		return;
+ 	char buf[8192];
+ 	const size_t n = fread( buf, 1, sizeof( buf ) - 1, f );
+ 	fclose( f );

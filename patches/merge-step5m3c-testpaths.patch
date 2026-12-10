@@ -1,0 +1,65 @@
+diff --git a/GeneralsMD/Code/Tests/test_glyph_rasteriser.cpp b/GeneralsMD/Code/Tests/test_glyph_rasteriser.cpp
+index 5742cb8..5a55219 100644
+--- a/GeneralsMD/Code/Tests/test_glyph_rasteriser.cpp
++++ b/GeneralsMD/Code/Tests/test_glyph_rasteriser.cpp
+@@ -430,17 +430,35 @@ TEST(glyph_rasteriser_draws_on_the_baseline_from_the_origin)
+ 	CHECK_EQ( ink, 0 );
+ }
+ 
++
++// Test binaries run from the build dir; source-relative assets resolve via these.
++static const char *arabicAssetPath( const char *rel, char *buf, size_t cap )
++{
++	FILE *probe = fopen( rel, "rb" );
++	if( probe != NULL )
++	{
++		fclose( probe );
++		return rel;
++	}
++	snprintf( buf, cap, "../merge-work/%s", rel );
++	probe = fopen( buf, "rb" );
++	if( probe != NULL )
++	{
++		fclose( probe );
++		return buf;
++	}
++	snprintf( buf, cap, "../../merge-work/%s", rel );
++	return buf;
++}
++
+ TEST(arabic_language_ini_unicode_font_name_is_quoted_full_family)
+ {
+ 	// Regression (device, 5.0.6/5.0.7): UnicodeFontName unquoted parsed as the
+ 	// first token only ("Noto"), the alternate unicode font fell back to Roboto,
+ 	// and every Arabic glyph drew as a hollow box.  The INI value must stay a
+ 	// quoted full family name that the rasteriser can find.
+-	FILE *f = fopen( "GeneralsMD/Code/Data/Arabic/Language.ini", "rb" );
+-	if( f == NULL )
+-		f = fopen( "../merge-work/GeneralsMD/Code/Data/Arabic/Language.ini", "rb" );
+-	if( f == NULL )
+-		f = fopen( "../../merge-work/GeneralsMD/Code/Data/Arabic/Language.ini", "rb" );
++	char iniPath[512];
++	FILE *f = fopen( arabicAssetPath( "GeneralsMD/Code/Data/Arabic/Language.ini", iniPath, sizeof( iniPath ) ), "rb" );
+ 	CHECK( f != NULL );
+ 	if( f == NULL )
+ 		return;
+@@ -452,7 +470,8 @@ TEST(arabic_language_ini_unicode_font_name_is_quoted_full_family)
+ 	CHECK( line != NULL );
+ 	CHECK( strstr( line, "\"Noto Naskh Arabic\"" ) != NULL );
+ 	char path[1024];
+-	CHECK( GlyphRasteriserClass::Register_Font_File( "GeneralsMD/Code/Data/Arabic/Fonts/NotoNaskhArabic-Regular.ttf" ) );
++	char fontPath[512];
++	CHECK( GlyphRasteriserClass::Register_Font_File( arabicAssetPath( "GeneralsMD/Code/Data/Arabic/Fonts/NotoNaskhArabic-Regular.ttf", fontPath, sizeof( fontPath ) ) ) );
+ 	CHECK( GlyphRasteriserClass::Find_Font_File( "Noto Naskh Arabic", false, path, sizeof( path ) ) );
+ }
+ 
+@@ -460,7 +479,8 @@ TEST(glyph_rasteriser_arabic_registered_font_renders_presentation_forms)
+ {
+ 	// The Arabic language definition's own font (merge step 5e): registered by file,
+ 	// found by family name, and its presentation forms rasterise to ink.
+-	const std::string font = std::string( "GeneralsMD/Code/Data/Arabic/Fonts/NotoNaskhArabic-Regular.ttf" );
++	char fontPath[512];
++	const std::string font = std::string( arabicAssetPath( "GeneralsMD/Code/Data/Arabic/Fonts/NotoNaskhArabic-Regular.ttf", fontPath, sizeof( fontPath ) ) );
+ 	char path[1024];
+ 	CHECK( GlyphRasteriserClass::Register_Font_File( font.c_str() ) );
+ 	CHECK( GlyphRasteriserClass::Find_Font_File( "Noto Naskh Arabic", false, path, sizeof( path ) ) );
