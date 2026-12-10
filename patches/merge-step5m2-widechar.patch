@@ -1,0 +1,15 @@
+diff --git a/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/GUICallbacks/ArmyDrawer.cpp b/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/GUICallbacks/ArmyDrawer.cpp
+index 4ab9ad4..a8c6ef7 100644
+--- a/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/GUICallbacks/ArmyDrawer.cpp
++++ b/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/GUICallbacks/ArmyDrawer.cpp
+@@ -157,8 +157,9 @@ static UnicodeString armyButtonLabel(Int index)
+ 	}
+ 	static const WideChar *const kEnglish[ARMY_DRAWER_BUTTON_COUNT] = {
+ 		u"Screen", u"Map", u"Planes", u"Helis", u"Ground", u"Hero", u"Camera" };
++	// \u escapes, not raw UTF-8: no literal byte above 0x7F in engine source (widechar_check)
+ 	static const WideChar *const kArabic[ARMY_DRAWER_BUTTON_COUNT] = {
+-		u"الشاشة", u"الخريطة", u"طائرات", u"مروحيات", u"برية", u"البطل", u"الكاميرا" };
++		u"\u0627\u0644\u0634\u0627\u0634\u0629", u"\u0627\u0644\u062E\u0631\u064A\u0637\u0629", u"\u0637\u0627\u0626\u0631\u0627\u062A", u"\u0645\u0631\u0648\u062D\u064A\u0627\u062A", u"\u0628\u0631\u064A\u0629", u"\u0627\u0644\u0628\u0637\u0644", u"\u0627\u0644\u0643\u0627\u0645\u064A\u0631\u0627" };
+ 	// an Arabic install's CSF is not one of TextLanguageType's overlays yet;
+ 	// its words arrive through GameText keys above.  The table stands for
+ 	// the day the language joins the enum.
