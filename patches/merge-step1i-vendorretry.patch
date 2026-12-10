@@ -1,0 +1,62 @@
+From 1c8329d951b82c9ff8fd6faf7ea57059beebdbf2 Mon Sep 17 00:00:00 2001
+From: louay0khaled <louay0khaled@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 21:19:24 +0000
+Subject: [PATCH] merge step 1i: vendor downloads validate archive bytes and
+ retry
+
+---
+ GeneralsMD/Code/Tools/vendor.sh | 32 ++++++++++++++++++++++++++------
+ 1 file changed, 26 insertions(+), 6 deletions(-)
+
+diff --git a/GeneralsMD/Code/Tools/vendor.sh b/GeneralsMD/Code/Tools/vendor.sh
+index b371752..7be678f 100755
+--- a/GeneralsMD/Code/Tools/vendor.sh
++++ b/GeneralsMD/Code/Tools/vendor.sh
+@@ -70,18 +70,38 @@ step() { echo "[vendor] $1" >&2; }
+ # an exit under set -e - the way vendor.ps1's $ErrorActionPreference = 'Stop' already behaved.
+ # The download goes to a .part file and is renamed only once complete, because an existing file is
+ # taken as already downloaded, and an interrupted transfer would otherwise be reused on every run.
++# A download can complete with the wrong bytes (a CDN error page saved as the archive, measured
++# 2026-12-09: zlib.net answered once with non-gzip content and the build died at unpack). The bytes
++# are checked against the archive kind before the .part file becomes the destination, and a bad or
++# failed attempt retries: a transient answer must not fail the whole build.
++archive_ok() { # part-file destination-name: the kind comes from the destination's name,
++               # because the .part suffix would hide the real extension from the case below
++  case "$2" in
++    *.tar.gz)  gzip -t "$1" 2>/dev/null ;;
++    *.tar.bz2) bzip2 -t "$1" 2>/dev/null ;;
++    *.zip)     unzip -tq "$1" >/dev/null 2>&1 ;;
++    *)         [ -s "$1" ] ;;
++  esac
++}
++
+ get_file() { # url destination -> prints destination
+   local url="$1" destination="$2"
+   if [ -e "$destination" ]; then printf '%s\n' "$destination"; return 0; fi
+   mkdir -p "$(dirname "$destination")"
+   step "downloading $(basename "$destination")"
+-  if ! curl -fsSL "$url" -o "$destination.part.$$"; then
++  local attempt
++  for attempt in 1 2 3; do
++    if curl -fsSL "$url" -o "$destination.part.$$" && archive_ok "$destination.part.$$" "$destination"; then
++      mv -f "$destination.part.$$" "$destination"
++      printf '%s\n' "$destination"
++      return 0
++    fi
+     rm -f "$destination.part.$$"
+-    echo "[vendor] ERROR: could not download $url" >&2
+-    return 1
+-  fi
+-  mv -f "$destination.part.$$" "$destination"
+-  printf '%s\n' "$destination"
++    step "download attempt $attempt of $(basename "$destination") did not yield a valid archive"
++    [ "$attempt" -lt 3 ] && sleep $((attempt * 5))
++  done
++  echo "[vendor] ERROR: could not download a valid archive from $url" >&2
++  return 1
+ }
+ 
+ # Unpacks into a folder of its own and hands back whatever single directory the archive contained,
+-- 
+2.43.0
+
