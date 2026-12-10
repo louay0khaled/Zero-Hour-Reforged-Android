@@ -1,0 +1,70 @@
+diff --git a/GeneralsMD/Code/BuildFingerprint.manifest b/GeneralsMD/Code/BuildFingerprint.manifest
+index fdd0f1d..03304c5 100644
+--- a/GeneralsMD/Code/BuildFingerprint.manifest
++++ b/GeneralsMD/Code/BuildFingerprint.manifest
+@@ -1,4 +1,9 @@
+ CMakeLists.txt
++Data/Arabic/Fonts/NotoNaskhArabic-Bold.ttf
++Data/Arabic/Fonts/NotoNaskhArabic-Regular.ttf
++Data/Arabic/Fonts/OFL.txt
++Data/Arabic/Generals.str
++Data/Arabic/Language.ini
+ Data/Art/Textures/LWFort_Concrete.tga
+ Data/Art/Textures/LWFort_ConcreteD.tga
+ Data/Art/Textures/LWFort_Decal.tga
+@@ -2148,6 +2153,7 @@ Data/Window/GenPowersShortcutBarChina.wnd
+ Data/Window/GenPowersShortcutBarGLA.wnd
+ Data/Window/GenPowersShortcutBarUS.wnd
+ Data/Window/GeneralsExpPoints.wnd
++Data/Window/GroupPanel.wnd
+ Data/Window/InGameChat.wnd
+ Data/Window/Menus/ChallengeMenu.wnd
+ Data/Window/Menus/CreditsMenu.wnd
+@@ -2381,6 +2387,7 @@ GameEngine/Include/GameClient/AllyViews.h
+ GameEngine/Include/GameClient/Anim2D.h
+ GameEngine/Include/GameClient/AnimateWindowManager.h
+ GameEngine/Include/GameClient/ApplicationWindowTitle.h
++GameEngine/Include/GameClient/ArmyDrawer.h
+ GameEngine/Include/GameClient/CDCheck.h
+ GameEngine/Include/GameClient/CameraBoundary.h
+ GameEngine/Include/GameClient/CameraScrollClock.h
+@@ -2388,6 +2395,7 @@ GameEngine/Include/GameClient/CampaignManager.h
+ GameEngine/Include/GameClient/ChallengeGenerals.h
+ GameEngine/Include/GameClient/ChromaKeyboard.h
+ GameEngine/Include/GameClient/CinemaDirector.h
++GameEngine/Include/GameClient/ClassicTouch.h
+ GameEngine/Include/GameClient/ClickTolerance.h
+ GameEngine/Include/GameClient/ClientRandomValue.h
+ GameEngine/Include/GameClient/Color.h
+@@ -3052,6 +3060,7 @@ GameEngine/Source/GameClient/AirliftPanel.cpp
+ GameEngine/Source/GameClient/AllyViews.cpp
+ GameEngine/Source/GameClient/ChromaKeyboard.cpp
+ GameEngine/Source/GameClient/CinemaDirector.cpp
++GameEngine/Source/GameClient/ClassicTouch.cpp
+ GameEngine/Source/GameClient/Color.cpp
+ GameEngine/Source/GameClient/Credits.cpp
+ GameEngine/Source/GameClient/DirectStrikeEndScreen.cpp
+@@ -3087,6 +3096,7 @@ GameEngine/Source/GameClient/GUI/ControlBar/ControlBarUnderConstruction.cpp
+ GameEngine/Source/GameClient/GUI/DisconnectMenu/DisconnectMenu.cpp
+ GameEngine/Source/GameClient/GUI/EstablishConnectionsMenu/EstablishConnectionsMenu.cpp
+ GameEngine/Source/GameClient/GUI/FactionPicker.cpp
++GameEngine/Source/GameClient/GUI/GUICallbacks/ArmyDrawer.cpp
+ GameEngine/Source/GameClient/GUI/GUICallbacks/ControlBarCallback.cpp
+ GameEngine/Source/GameClient/GUI/GUICallbacks/ControlBarPopupDescription.cpp
+ GameEngine/Source/GameClient/GUI/GUICallbacks/Diplomacy.cpp
+@@ -3698,6 +3708,7 @@ GameEngineDevice/Include/W3DDevice/GameClient/W3DStatusCircle.h
+ GameEngineDevice/Include/W3DDevice/GameClient/W3DTerrainBackground.h
+ GameEngineDevice/Include/W3DDevice/GameClient/W3DTerrainTracks.h
+ GameEngineDevice/Include/W3DDevice/GameClient/W3DTerrainVisual.h
++GameEngineDevice/Include/W3DDevice/GameClient/W3DTouchButtonImages.h
+ GameEngineDevice/Include/W3DDevice/GameClient/W3DTreeBuffer.h
+ GameEngineDevice/Include/W3DDevice/GameClient/W3DVideobuffer.h
+ GameEngineDevice/Include/W3DDevice/GameClient/W3DView.h
+@@ -3919,6 +3930,7 @@ GameEngineDevice/Source/W3DDevice/GameClient/W3DStatusCircle.cpp
+ GameEngineDevice/Source/W3DDevice/GameClient/W3DTerrainBackground.cpp
+ GameEngineDevice/Source/W3DDevice/GameClient/W3DTerrainTracks.cpp
+ GameEngineDevice/Source/W3DDevice/GameClient/W3DTerrainVisual.cpp
++GameEngineDevice/Source/W3DDevice/GameClient/W3DTouchButtonImages.cpp
+ GameEngineDevice/Source/W3DDevice/GameClient/W3DTreeBuffer.cpp
+ GameEngineDevice/Source/W3DDevice/GameClient/W3DVideoBuffer.cpp
+ GameEngineDevice/Source/W3DDevice/GameClient/W3DView.cpp
