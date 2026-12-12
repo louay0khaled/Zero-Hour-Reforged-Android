@@ -1,0 +1,241 @@
+From 42a64bcb36aaec8d63e24f17289ea465f714d432 Mon Sep 17 00:00:00 2001
+From: louay0khaled <louay0khaled@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 02:18:59 +0300
+Subject: [PATCH 14/27] merge step 5a: 5.0.4 verdict fixes (two-finger
+ deselect, options quit-menu hide, waypoint button contrast)
+
+---
+ .../Include/GameClient/ClassicTouch.h         | 16 +++++++
+ .../Source/GameClient/ClassicTouch.cpp        | 41 +++++++++++++++---
+ .../GUI/GUICallbacks/Menus/OptionsMenu.cpp    | 42 +++++++++++++++++++
+ GeneralsMD/Code/Tests/test_gameengine.cpp     |  8 ++++
+ 4 files changed, 102 insertions(+), 5 deletions(-)
+
+diff --git a/GeneralsMD/Code/GameEngine/Include/GameClient/ClassicTouch.h b/GeneralsMD/Code/GameEngine/Include/GameClient/ClassicTouch.h
+index 98871cb..15fc28c 100644
+--- a/GeneralsMD/Code/GameEngine/Include/GameClient/ClassicTouch.h
++++ b/GeneralsMD/Code/GameEngine/Include/GameClient/ClassicTouch.h
+@@ -112,6 +112,22 @@ inline Bool ClassicTouch_isDoubleTap( UnsignedInt previousTapMs, Int previousX,
+ 	return dx * dx + dy * dy <= radiusPx * radiusPx;
+ }
+ 
++/// Whether a two-finger gesture was a tap, not a camera move: both fingers
++/// came and went quickly, the midpoint barely travelled and the spread
++/// barely changed.  A two-finger tap is the deselect (the select button's
++/// click on the midpoint), or cancels an armed command the way the right
++/// button does on the desktop.
++inline Bool ClassicTouch_isTwoFingerTap( UnsignedInt heldMs, Int midMovedPx, Real spreadNow,
++	Real spreadStart, Int slopPx )
++{
++	if( heldMs > 350 || midMovedPx > slopPx )
++		return FALSE;
++	if( spreadStart <= 0.0f || spreadNow <= 0.0f )
++		return TRUE;
++	const Real ratio = spreadNow / spreadStart;
++	return ratio > 0.88f && ratio < 1.12f;
++}
++
+ /// The message the waypoint toggle sends for the state it is in: the Shift
+ /// key's own pair, so the queueing behind it is the game's, not ours
+ inline GameMessage::Type ClassicTouch_waypointMessageFor( Bool currentlyOn )
+diff --git a/GeneralsMD/Code/GameEngine/Source/GameClient/ClassicTouch.cpp b/GeneralsMD/Code/GameEngine/Source/GameClient/ClassicTouch.cpp
+index ac46b32..fbacbdc 100644
+--- a/GeneralsMD/Code/GameEngine/Source/GameClient/ClassicTouch.cpp
++++ b/GeneralsMD/Code/GameEngine/Source/GameClient/ClassicTouch.cpp
+@@ -231,6 +231,8 @@ void coastPan( void )
+ // the two-finger gesture: the ground under the midpoint stays under it,
+ // the height follows the spread, the heading follows the pair's turn
+ Bool theGestureOn = FALSE;
++UnsignedInt theGestureStartMs = 0;
++ICoord2D theGestureStartMid;
+ Real theGestureSpread = 0.0f;
+ Real theGestureHeight = 0.0f;
+ Real theGestureAngle = 0.0f;
+@@ -280,7 +282,7 @@ void forgetBoxPress( void )
+ 	TheTacticalView->setMouseLock( FALSE );
+ }
+ 
+-void startGesture( void )
++void startGesture( UnsignedInt timeMs )
+ {
+ 	for( Int i = 0; i < theFingerCount; ++i )
+ 	{
+@@ -294,6 +296,8 @@ void startGesture( void )
+ 	}
+ 	theGestureOn = TRUE;
+ 	theCoasting = FALSE;
++	theGestureStartMs = timeMs;
++	theGestureStartMid = gestureMidpoint();
+ 	theGestureSpread = gestureSpread();
+ 	theGestureHeight = TheTacticalView->getHeightAboveGround();
+ 	theGestureAngle = TheTacticalView->getAngle();
+@@ -475,7 +479,7 @@ Bool ClassicTouch_pointerDown( Int64 id, Int x, Int y, UnsignedInt timeMs )
+ 
+ 	finger.kind = FINGER_BATTLE;
+ 	if( battleFingers() >= 2 )
+-		startGesture();
++		startGesture( timeMs );
+ 	return TRUE;
+ }
+ 
+@@ -542,11 +546,38 @@ void ClassicTouch_pointerUp( Int64 id, Int x, Int y, UnsignedInt timeMs )
+ 			break;
+ 
+ 		case FINGER_GESTURE:
++		{
+ 			theGestureOn = FALSE;	///< the finger left behind is spent until it lifts
++			// a two-finger tap: the deselect (or the armed command's cancel),
++			// judged before the pair is spent, while both positions are known
++			for( Int i = 0; i < theFingerCount; ++i )
++			{
++				if( theFingers[ i ].kind != FINGER_GESTURE )
++					continue;
++				const ICoord2D other = theFingers[ i ].at;
++				ICoord2D mid;
++				mid.x = (done.at.x + other.x) / 2;
++				mid.y = (done.at.y + other.y) / 2;
++				const Int mdx = mid.x - theGestureStartMid.x, mdy = mid.y - theGestureStartMid.y;
++				const Int midMoved = REAL_TO_INT( sqrtf( (Real)(mdx * mdx + mdy * mdy) ) );
++				const Int sdx = done.at.x - other.x, sdy = done.at.y - other.y;
++				const Real spreadNow = sqrtf( (Real)(sdx * sdx + sdy * sdy) );
++				if( ClassicTouch_isTwoFingerTap( timeMs - theGestureStartMs, midMoved,
++						spreadNow, theGestureSpread, px( SLOP_DP ) ) )
++				{
++					if( armed() )
++						clickPair( TRUE, mid.x, mid.y, 1, timeMs );
++					else
++						clickPair( !TheGlobalData->rightButtonOrders(), mid.x, mid.y, 1, timeMs );
++					theLastSelectTapMs = 0;
++				}
++				break;
++			}
+ 			for( Int i = 0; i < theFingerCount; ++i )
+ 				if( theFingers[ i ].kind == FINGER_GESTURE )
+ 					theFingers[ i ].kind = FINGER_IGNORED;
+ 			break;
++		}
+ 
+ 		case FINGER_BATTLE:
+ 		{
+@@ -614,15 +645,15 @@ void ClassicTouch_draw( void )
+ 		return;
+ 	const IRegion2D rect = waypointButtonRect();
+ 	const Bool on = TheInGameUI->isInWaypointMode();
+-	const Color plate = on ? GameMakeColor( 24, 96, 48, 220 ) : GameMakeColor( 16, 20, 24, 200 );
++	const Color plate = on ? GameMakeColor( 14, 128, 56, 240 ) : GameMakeColor( 16, 20, 24, 150 );
+ 	TheDisplay->drawFillRect( rect.lo.x, rect.lo.y, rect.hi.x - rect.lo.x, rect.hi.y - rect.lo.y, plate );
+ 	TheDisplay->drawOpenRect( rect.lo.x, rect.lo.y, rect.hi.x - rect.lo.x, rect.hi.y - rect.lo.y,
+-		2.0f, on ? GameMakeColor( 120, 255, 160, 255 ) : GameMakeColor( 150, 160, 170, 255 ) );
++		on ? 3.0f : 2.0f, on ? GameMakeColor( 150, 255, 180, 255 ) : GameMakeColor( 120, 130, 140, 255 ) );
+ 
+ 	// the plotted route: three points and the line through them
+ 	const Int cx = (rect.lo.x + rect.hi.x) / 2, cy = (rect.lo.y + rect.hi.y) / 2;
+ 	const Int step = px( 12.0f ), dot = max( 2, px( 3.0f ) );
+-	const Color ink = on ? GameMakeColor( 220, 255, 230, 255 ) : GameMakeColor( 200, 208, 216, 255 );
++	const Color ink = on ? GameMakeColor( 255, 255, 255, 255 ) : GameMakeColor( 150, 160, 170, 255 );
+ 	TheDisplay->drawLine( cx - step, cy + step / 2, cx, cy - step / 2, 2.0f, ink );
+ 	TheDisplay->drawLine( cx, cy - step / 2, cx + step, cy + step / 2, 2.0f, ink );
+ 	TheDisplay->drawFillRect( cx - step - dot / 2, cy + step / 2 - dot / 2, dot, dot, ink );
+diff --git a/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/GUICallbacks/Menus/OptionsMenu.cpp b/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/GUICallbacks/Menus/OptionsMenu.cpp
+index 44ccbdb..555e676 100644
+--- a/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/GUICallbacks/Menus/OptionsMenu.cpp
++++ b/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/GUICallbacks/Menus/OptionsMenu.cpp
+@@ -416,6 +416,44 @@ static void hideMainMenuColumns( void )
+ 	}
+ }
+ 
++//-------------------------------------------------------------------------------------------------
++// The pause menu under the options panel, the same ghost the main menu's columns were: options
++// opened from the pause menu (QuitMenu) left its buttons reading through the panel's glass
++// (measured on device, 2026-12-10).  The pause menu's parent hides whole while options is up
++// and returns on the way out, hidden each frame for the same transition reason as above.
++//-------------------------------------------------------------------------------------------------
++static const char *TheQuitMenuParentNames[ 2 ] =
++{
++	"QuitMenu.wnd:QuitMenuParent",
++	"QuitNoSave.wnd:QuitMenuParent",
++};
++static GameWindow *quitMenuHidden[ 2 ] = { NULL, NULL };
++
++static void hideQuitMenu( void )
++{
++	for( Int i = 0; i < 2; ++i )
++	{
++		GameWindow *parent = TheWindowManager->winGetWindowFromId( NULL,
++			TheNameKeyGenerator->nameToKey( TheQuitMenuParentNames[ i ] ) );
++		if( parent == NULL || parent->winIsHidden() )
++			continue;
++		parent->winHide( TRUE );
++		quitMenuHidden[ i ] = parent;
++	}
++}
++
++static void showQuitMenu( void )
++{
++	for( Int i = 0; i < 2; ++i )
++	{
++		if( quitMenuHidden[ i ] != NULL
++			&& TheWindowManager->winGetWindowFromId( NULL,
++				TheNameKeyGenerator->nameToKey( TheQuitMenuParentNames[ i ] ) ) == quitMenuHidden[ i ] )
++			quitMenuHidden[ i ]->winHide( FALSE );
++		quitMenuHidden[ i ] = NULL;
++	}
++}
++
+ static void showMainMenuColumns( void )
+ {
+ 	if( mainMenuHidden != NULL )
+@@ -443,6 +481,7 @@ static void showMainMenuColumns( void )
+ static void drawOptionsPanel( GameWindow *window, WinInstanceData *instData )
+ {
+ 	hideMainMenuColumns();
++	hideQuitMenu();
+ }
+ 
+ enum Detail
+@@ -2070,6 +2109,7 @@ static void DestroyOptionsLayout() {
+ 	SignalUIInteraction(SHELL_SCRIPT_HOOK_OPTIONS_CLOSED);
+ 
+ 	showMainMenuColumns();
++	showQuitMenu();
+ 	lookForget();
+ 	TheShell->destroyOptionsLayout();
+ 	OptionsLayout = NULL;
+@@ -5235,6 +5275,7 @@ static void lookPaneAsSet( LookPage &p, const LookItem *item, Int y )
+ static void lookFrameDraw( GameWindow *window, WinInstanceData *instData )
+ {
+ 	hideMainMenuColumns();
++	hideQuitMenu();
+ 	const Bool touch = TouchUI_enabled();
+ 	// the phone's panel is the whole safe area and its frame stands wholly inside it, the insets round it
+ 	// darkened, so nothing of the screen beneath shows at the sides or at the top and foot
+@@ -6030,6 +6071,7 @@ void OptionsMenuInit( WindowLayout *layout, void *userData )
+ 		backdrop->winSetDrawFunc( drawOptionsPanel );
+ 	}
+ 	hideMainMenuColumns();
++	hideQuitMenu();
+ 
+ 	// set keyboard focus to main parent
+ 	AsciiString parentName( "OptionsMenu.wnd:OptionsMenuParent" );
+diff --git a/GeneralsMD/Code/Tests/test_gameengine.cpp b/GeneralsMD/Code/Tests/test_gameengine.cpp
+index 6fff434..1669890 100644
+--- a/GeneralsMD/Code/Tests/test_gameengine.cpp
++++ b/GeneralsMD/Code/Tests/test_gameengine.cpp
+@@ -12321,6 +12321,14 @@ TEST(classic_release_classification_and_double_tap)
+ 	CHECK( !ClassicTouch_isDoubleTap( 1000, 100, 100, 1401, 100, 100, 400, 24 ) );
+ 	CHECK( !ClassicTouch_isDoubleTap( 1000, 100, 100, 1200, 200, 100, 400, 24 ) );
+ 	CHECK( !ClassicTouch_isDoubleTap( 0, 100, 100, 1200, 100, 100, 400, 24 ) );
++
++	// a two-finger tap is quick, still and unpinched; a camera gesture is none of those
++	CHECK( ClassicTouch_isTwoFingerTap( 120, 4, 200.0f, 200.0f, 24 ) );
++	CHECK( ClassicTouch_isTwoFingerTap( 350, 24, 210.0f, 200.0f, 24 ) );
++	CHECK( !ClassicTouch_isTwoFingerTap( 351, 4, 200.0f, 200.0f, 24 ) );
++	CHECK( !ClassicTouch_isTwoFingerTap( 120, 25, 200.0f, 200.0f, 24 ) );
++	CHECK( !ClassicTouch_isTwoFingerTap( 120, 4, 260.0f, 200.0f, 24 ) );
++	CHECK( !ClassicTouch_isTwoFingerTap( 120, 4, 160.0f, 200.0f, 24 ) );
+ }
+ 
+ TEST(waypoint_toggle_sends_the_shift_keys_own_messages)
+-- 
+2.43.0
+

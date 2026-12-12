@@ -1,0 +1,1553 @@
+From f036c7ff8344ed5c7256f300a5706446e43e9189 Mon Sep 17 00:00:00 2001
+From: louay0khaled <louay0khaled@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 04:27:31 +0300
+Subject: [PATCH 18/27] merge step 5c: MYSOREZ touch order surface
+
+---
+ .../GameEngine/Include/Common/CommandStore.h  |   4 +
+ .../Include/GameClient/ClassicTouch.h         |  50 ++-
+ .../Include/GameClient/ControlBar.h           |  47 +++
+ .../Source/GameClient/ClassicTouch.cpp        | 249 ++++++++++----
+ .../GameClient/GUI/ControlBar/ControlBar.cpp  | 136 ++++++++
+ .../GUI/ControlBar/ControlBarCommand.cpp      | 310 ++++++++++++++++++
+ .../ControlBarCommandProcessing.cpp           |  56 ++++
+ .../GameEngine/Source/GameClient/GameText.cpp |  26 ++
+ .../GameClient/W3DTouchButtonImages.h         |  14 +
+ .../W3DDevice/GameClient/W3DDisplay.cpp       |   5 +
+ .../W3DDevice/GameClient/W3DInGameUI.cpp      |   1 -
+ .../GameClient/W3DTouchButtonImages.cpp       | 237 +++++++++++++
+ GeneralsMD/Code/Tests/test_gameengine.cpp     |  57 +++-
+ 13 files changed, 1105 insertions(+), 87 deletions(-)
+ create mode 100644 GeneralsMD/Code/GameEngineDevice/Include/W3DDevice/GameClient/W3DTouchButtonImages.h
+ create mode 100644 GeneralsMD/Code/GameEngineDevice/Source/W3DDevice/GameClient/W3DTouchButtonImages.cpp
+
+diff --git a/GeneralsMD/Code/GameEngine/Include/Common/CommandStore.h b/GeneralsMD/Code/GameEngine/Include/Common/CommandStore.h
+index 8823da0..e81d5f0 100644
+--- a/GeneralsMD/Code/GameEngine/Include/Common/CommandStore.h
++++ b/GeneralsMD/Code/GameEngine/Include/Common/CommandStore.h
+@@ -57,6 +57,10 @@ public:
+ 	const CommandSet *findCommandSet( const AsciiString& name );				///< the set's final override
+ 
+ 	CommandButton *findNonConstCommandButton( const AsciiString& name );
++
++	/// a button built in code at runtime (the classic touch scheme's order buttons):
++	/// linked into the store like a parsed one, so every lookup finds it by name
++	CommandButton *newRuntimeCommandButton( const AsciiString& name ) { return newCommandButton( name ); }
+ 	CommandSet *findNonConstCommandSet( const AsciiString& name );
+ 
+ 	const CommandButton *getCommandButtons( void ) { return m_commandButtons; }
+diff --git a/GeneralsMD/Code/GameEngine/Include/GameClient/ClassicTouch.h b/GeneralsMD/Code/GameEngine/Include/GameClient/ClassicTouch.h
+index 15fc28c..4856e9d 100644
+--- a/GeneralsMD/Code/GameEngine/Include/GameClient/ClassicTouch.h
++++ b/GeneralsMD/Code/GameEngine/Include/GameClient/ClassicTouch.h
+@@ -39,8 +39,6 @@ Bool ClassicTouch_pointerDown( Int64 id, Int x, Int y, UnsignedInt timeMs );
+ void ClassicTouch_pointerMove( Int64 id, Int x, Int y, UnsignedInt timeMs );
+ void ClassicTouch_pointerUp( Int64 id, Int x, Int y, UnsignedInt timeMs );
+ 
+-/// The waypoint toggle key, drawn over the world above the command bar
+-void ClassicTouch_draw( void );
+ 
+ /// The mouse device the scheme feeds, implemented where the SDL device
+ /// lives (SdlInput.cpp): the engine's own code cannot name SdlMouse, and
+@@ -128,11 +126,51 @@ inline Bool ClassicTouch_isTwoFingerTap( UnsignedInt heldMs, Int midMovedPx, Rea
+ 	return ratio > 0.88f && ratio < 1.12f;
+ }
+ 
+-/// The message the waypoint toggle sends for the state it is in: the Shift
+-/// key's own pair, so the queueing behind it is the game's, not ours
+-inline GameMessage::Type ClassicTouch_waypointMessageFor( Bool currentlyOn )
++/// Where the order buttons prefer to stand, MYSOREZ's order: slot 12 first
++/// (in most stock sets the one empty cell of the bottom row, between Attack
++/// Move and Guard), then leftwards.  Zero-based window indices.
++inline Int ClassicTouch_orderSlotCount( void ) { return 11; }
++inline Int ClassicTouch_preferredOrderSlot( Int k )
+ {
+-	return currentlyOn ? GameMessage::MSG_META_END_WAYPOINTS : GameMessage::MSG_META_BEGIN_WAYPOINTS;
++	static const Int preferred[] = { 11, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0 };
++	return ( k >= 0 && k < ClassicTouch_orderSlotCount() ) ? preferred[ k ] : -1;
++}
++
++/// Whether the order buttons need the second page: always on a builder's
++/// bar (its cells are a palette of structures, where an order button would
++/// read as one more building), and whenever the free cells cannot hold them
++inline Bool ClassicTouch_orderPageNeeded( Bool isBuilderSet, Int freeCount, Int wantedCount )
++{
++	return isBuilderSet || freeCount < wantedCount;
++}
++
++/// A hold on a command button reads its description: released after the
++/// description has been up for the read threshold, the press is withdrawn
++/// and nothing is bought, built or armed.  The threshold is MYSOREZ's own
++/// long-press time, so the description (which waits out the tooltip delay)
++/// has had its moment on screen.
++inline Bool ClassicTouch_isReadHold( UnsignedInt heldMs, Bool descriptionShown )
++{
++	return heldMs >= 600 && descriptionShown;
++}
++
++/// How a finger on the radar reads at release: a tap is the radar's left
++/// click (an order with a selection, the camera without one, the radar
++/// callback's own reading), a still hold is the look (the right click's
++/// half), and a drag carries the look with the finger
++enum ClassicRadarRelease
++{
++	CLASSIC_RADAR_TAP = 0,
++	CLASSIC_RADAR_LOOK,
++	CLASSIC_RADAR_DRAG_LOOK
++};
++
++inline ClassicRadarRelease ClassicTouch_classifyRadarRelease( UnsignedInt heldMs, Int movedPx,
++	Int slopPx, UnsignedInt longPressMs )
++{
++	if( movedPx > slopPx )
++		return CLASSIC_RADAR_DRAG_LOOK;
++	return heldMs >= longPressMs ? CLASSIC_RADAR_LOOK : CLASSIC_RADAR_TAP;
+ }
+ 
+ #endif // CLASSIC_TOUCH_H
+diff --git a/GeneralsMD/Code/GameEngine/Include/GameClient/ControlBar.h b/GeneralsMD/Code/GameEngine/Include/GameClient/ControlBar.h
+index b4674b8..38c1a62 100644
+--- a/GeneralsMD/Code/GameEngine/Include/GameClient/ControlBar.h
++++ b/GeneralsMD/Code/GameEngine/Include/GameClient/ControlBar.h
+@@ -244,6 +244,13 @@ enum GUICommandType : Int
+ 	GUI_COMMAND_SELECT_ALL_UNITS_OF_TYPE,
+ 	GUI_COMMAND_FORCE_ATTACK,							///< arm force-fire; the next click attacks whatever is under the pointer
+ 
++	// the classic touch scheme's order buttons (ControlBar::initTouchModeButtons): built in
++	// code at runtime, never parsed from INI, so no CommandButton.ini entry carries them
++	GUI_COMMAND_GX_FORCE_ATTACK,			///< toggle the force-attack mode (Ctrl for a finger)
++	GUI_COMMAND_GX_SCATTER,						///< scatter the selection (X for a finger)
++	GUI_COMMAND_GX_FORMATION,					///< form or break a formation (Ctrl+F for a finger)
++	GUI_COMMAND_GX_BUILDER_PAGE,			///< flip the bar between its stock page and the order page
++
+ 	// add more commands here, don't forget to update the string command list below too ...
+ 
+ 	GUI_COMMAND_NUM_COMMANDS							// keep this last
+@@ -294,6 +301,10 @@ static const char *TheGuiCommandNames[] =
+ 	"SPECIAL_POWER_CONSTRUCT_FROM_SHORTCUT", 
+ 	"SELECT_ALL_UNITS_OF_TYPE",
+ 	"FORCE_ATTACK",
++	"GX_FORCE_ATTACK",
++	"GX_SCATTER",
++	"GX_FORMATION",
++	"GX_BUILDER_PAGE",
+ 
+ 	NULL
+ };
+@@ -373,6 +384,12 @@ public:
+ 	const Image* getButtonImage() const { return m_buttonImage;	}
+ 	void cacheButtonImage();
+ 
++	/// a command button built in code for the classic touch scheme, never parsed from INI:
++	/// a mode toggle that stays drawn pressed while its mode is on (CHECK_LIKE, driven by
++	/// ControlBar::getCommandAvailability), usable on a multi-selection
++	void initTouchModeButton( GUICommandType command, const char *textLabel,
++			const char *descriptionLabel, const char *buttonImageName );
++
+ 	GameWindow* getWindow() const { return m_window;	}
+ 	Int getFlashCount() const { return m_flashCount; }
+ 
+@@ -1609,7 +1626,37 @@ protected:
+ 
+ 	WindowLayout *m_buildToolTipLayout;										///< The window that will slide on/display tooltips
+ 	Bool m_showBuildToolTipLayout;											///< every frame we test to see if we aregoing to continue showing this or not.
++
++	// the classic touch scheme's order buttons (initTouchModeButtons), NULL where the
++	// install lacks the button's picture: a pictureless button is worse than none
++	const CommandButton *m_touchForceAttackButton;
++	const CommandButton *m_touchWaypointButton;
++	const CommandButton *m_touchScatterButton;
++	const CommandButton *m_touchFormationButton;
++	const CommandButton *m_touchBuilderMoreButton;
++	const CommandButton *m_touchBuilderBackButton;
++	/// the first selected object while the order page is open for it, INVALID_ID on page one
++	ObjectID m_orderPageObject;
++	void initTouchModeButtons( void );
++	Int collectTouchOrderButtons( const CommandButton *out[], Int maxCount ) const;
++	/// put the order buttons on the bar populateCommand just filled: slot[] is what each
++	/// cell holds (NULL = free), so a slot the set leaves empty is the only free one
++	void addTouchOrderButtons( const CommandSet *commandSet, const CommandButton *slot[] );
++	void toggleOrderPage( void );
++	Bool isSelectionInFormation( void ) const;
++
++	// hold-to-read: the classic scheme reports the held finger's point while it stands on
++	// the bar, and the description popup is driven from it each frame (update)
++	Bool m_touchHoldActive;
++	ICoord2D m_touchHoldPoint;
+ public:
++	void setTouchHoldPoint( Int x, Int y, Bool held )
++	{
++		m_touchHoldActive = held;
++		m_touchHoldPoint.x = x;
++		m_touchHoldPoint.y = y;
++	}
++	Bool isBuildTooltipLayoutVisible( void ) const;
+ 	void showBuildTooltipLayout( GameWindow *cmdButton );
+ 	void hideBuildTooltipLayout( void );
+ 	void deleteBuildTooltipLayout( void );
+diff --git a/GeneralsMD/Code/GameEngine/Source/GameClient/ClassicTouch.cpp b/GeneralsMD/Code/GameEngine/Source/GameClient/ClassicTouch.cpp
+index 02838a8..263be41 100644
+--- a/GeneralsMD/Code/GameEngine/Source/GameClient/ClassicTouch.cpp
++++ b/GeneralsMD/Code/GameEngine/Source/GameClient/ClassicTouch.cpp
+@@ -5,11 +5,18 @@
+ // One finger on the map is buffered until it says what it is — a tap, a
+ // long press, a pan, or a held finger's selection box — because the retail
+ // mouse reads a left drag as a box, and a phone drag has to be the camera.
+-// A finger on a window, and a finger while a command is armed or a building
+-// is being placed, goes straight to the mouse: windows, placement rotation
+-// and the attack circle already know what a held button means.  Two map
++// A finger on a window goes straight to the mouse (windows know what a held
++// button means), and so does a finger while a command is armed, so the
++// attack circle follows it.  A placement finger is buffered like MYSOREZ's:
++// the anchor is sent at the original press point only once the drag says
++// rotate, so a tap places at its own point and a drag turns the ghost.  A
++// radar finger is buffered too: a tap is the radar's left click (an order
++// with a selection), a hold or a drag is the look.  A held GUI finger
++// reports its point to the control bar, whose description popup follows it;
++// released after a read, the press is withdrawn before the up.  Two map
+ // fingers are the camera gesture and take the first finger's press with
+-// them, forgotten the way the twin-thumb layer forgets it.
++// them, forgotten the way the twin-thumb layer forgets it; a two-finger tap
++// cancels the touch modes and the selection together.
+ 
+ #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+ 
+@@ -17,6 +24,7 @@
+ #include "Common/MessageStream.h"
+ #include "Common/Player.h"
+ #include "Common/PlayerList.h"
++#include "Common/Radar.h"
+ #include "GameClient/ClassicTouch.h"
+ #include "GameClient/ArmyDrawer.h"
+ #include "GameClient/CommandXlat.h"
+@@ -45,8 +53,7 @@ const UnsignedInt LONG_PRESS_MS = 500;	///< held this long still, the release is
+ const UnsignedInt DOUBLE_TAP_MS = 400;	///< a second select tap this soon is a double tap
+ const Real SLOP_DP = 8.0f;						///< the tap slop, TouchUI's own
+ const Real DOUBLE_TAP_DP = 24.0f;
+-const Real BUTTON_DP = 56.0f;					///< the waypoint key, a touch target
+-const Real BUTTON_MARGIN_DP = 12.0f;
++const UnsignedInt RADAR_LOOK_MS = 600;	///< held this long still on the radar, the release looks
+ const Real MOMENTUM_DECAY = 3.0f;			///< per second: the pan's coast dies away
+ const Real MOMENTUM_MIN = 40.0f;			///< world units a second: slower is stopped
+ 
+@@ -105,7 +112,7 @@ void clickPair( Bool right, Int x, Int y, Int clicks, UnsignedInt timeMs )
+ //-------------------------------------------------------------------------------------------------
+ // fingers
+ 
+-enum FingerKind { FINGER_NONE = 0, FINGER_GUI, FINGER_LIVE, FINGER_BATTLE, FINGER_BUTTON, FINGER_GESTURE, FINGER_IGNORED };
++enum FingerKind { FINGER_NONE = 0, FINGER_GUI, FINGER_LIVE, FINGER_BATTLE, FINGER_RADAR, FINGER_PLACE, FINGER_GESTURE, FINGER_IGNORED };
+ enum FingerPhase { PHASE_UNDECIDED = 0, PHASE_PAN, PHASE_BOX };
+ 
+ struct Finger
+@@ -117,6 +124,7 @@ struct Finger
+ 	ICoord2D at;
+ 	UnsignedInt downTime;
+ 	Bool holdArmed;			///< held still past HOLD_MS: a drag now is the box
++	Bool placeAnchored;	///< the placement anchor went to the mouse: a drag now rotates
+ };
+ 
+ const Int MAX_FINGERS = 4;
+@@ -140,7 +148,8 @@ Int battleFingers( void )
+ {
+ 	Int count = 0;
+ 	for( Int i = 0; i < theFingerCount; ++i )
+-		if( theFingers[ i ].kind == FINGER_BATTLE || theFingers[ i ].kind == FINGER_GESTURE )
++		if( theFingers[ i ].kind == FINGER_BATTLE || theFingers[ i ].kind == FINGER_GESTURE
++				|| theFingers[ i ].kind == FINGER_RADAR || theFingers[ i ].kind == FINGER_PLACE )
+ 			++count;
+ 	return count;
+ }
+@@ -298,7 +307,7 @@ void startGesture( UnsignedInt timeMs )
+ 	for( Int i = 0; i < theFingerCount; ++i )
+ 	{
+ 		Finger &finger = theFingers[ i ];
+-		if( finger.kind != FINGER_BATTLE )
++		if( finger.kind != FINGER_BATTLE && finger.kind != FINGER_RADAR && finger.kind != FINGER_PLACE )
+ 			continue;
+ 		if( finger.phase == PHASE_BOX )
+ 			forgetBoxPress();
+@@ -344,39 +353,62 @@ void followGesture( void )
+ }
+ 
+ //-------------------------------------------------------------------------------------------------
+-// the waypoint key
++// the radar, the placement anchor and the held button's description
+ 
+-IRegion2D waypointButtonRect( void )
++/// the radar window a press at this point belongs to, walking up from the
++/// deepest window the press would land on (the radar's children report
++/// themselves first)
++Bool onRadar( Int x, Int y )
+ {
+-	const Int size = px( BUTTON_DP ), margin = px( BUTTON_MARGIN_DP );
+-	Int right = TheDisplay->getWidth() - margin;
+-	Int bottom = TheDisplay->getHeight() - margin;
+-	if( TheControlBar != NULL && TheControlBar->getMasterParent() != NULL )
+-	{
+-		Int barX = 0, barY = 0, barW = 0, barH = 0;
+-		TheControlBar->getMasterParent()->winGetScreenPosition( &barX, &barY );
+-		TheControlBar->getMasterParent()->winGetSize( &barW, &barH );
+-		if( barH > 0 )
+-			bottom = barY - margin;		///< just above the bar, clear of its buttons
+-	}
+-	IRegion2D rect;
+-	rect.lo.x = right - size;
+-	rect.lo.y = bottom - size;
+-	rect.hi.x = right;
+-	rect.hi.y = bottom;
+-	return rect;
++	if( TheRadar == NULL || TheWindowManager == NULL )
++		return FALSE;
++	for( GameWindow *win = TheWindowManager->getWindowUnderCursor( x, y );
++			win != NULL; win = win->winGetParent() )
++		if( TheRadar->isRadarWindow( win ) )
++			return TRUE;
++	return FALSE;
++}
++
++/// move the camera to the radar point under the finger, the radar right
++/// click's own reading: straight to the view, no message-stream detour
++Bool radarLookAt( Int x, Int y )
++{
++	if( TheRadar == NULL || TheTacticalView == NULL )
++		return FALSE;
++	ICoord2D pixel;
++	pixel.x = x;
++	pixel.y = y;
++	Coord3D world;
++	if( !TheRadar->screenPixelToWorld( &pixel, &world ) )
++		return FALSE;
++	TheTacticalView->lookAt( &world );
++	return TRUE;
+ }
+ 
+-Bool inside( const IRegion2D &rect, Int x, Int y )
++/// the held GUI finger's point, reported to the control bar while it stands
++/// on the bar: the description popup follows it (ControlBar::update)
++void reportUiHold( Int x, Int y, Bool held )
+ {
+-	return x >= rect.lo.x && x < rect.hi.x && y >= rect.lo.y && y < rect.hi.y;
++	if( TheControlBar != NULL )
++		TheControlBar->setTouchHoldPoint( x, y, held );
+ }
+ 
+-void toggleWaypoints( void )
++/// take back a press the player only held to read: the grab window is the
++/// button the press went to (the window manager grabs it on the down and
++/// routes the matching up to it).  Check-like buttons act on the down
++/// already, so there is nothing left to take back for them.  Sending the
++/// leaving message before the up is exactly a mouse sliding off the button:
++/// the button un-presses and the up fires nothing
++Bool withdrawReadButtonPress( void )
+ {
+-	if( TheMessageStream == NULL || TheInGameUI == NULL )
+-		return;
+-	TheMessageStream->appendMessage( ClassicTouch_waypointMessageFor( TheInGameUI->isInWaypointMode() ) );
++	if( TheWindowManager == NULL )
++		return FALSE;
++	GameWindow *pressed = TheWindowManager->winGetGrabWindow();
++	if( pressed == NULL || !BitTest( pressed->winGetStyle(), GWS_PUSH_BUTTON )
++			|| BitTest( pressed->winGetStatus(), WIN_STATUS_CHECK_LIKE ) )
++		return FALSE;
++	TheWindowManager->winSendInputMsg( pressed, GWM_MOUSE_LEAVING, 0, 0 );
++	return TRUE;
+ }
+ 
+ //-------------------------------------------------------------------------------------------------
+@@ -458,6 +490,7 @@ Bool ClassicTouch_pointerDown( Int64 id, Int x, Int y, UnsignedInt timeMs )
+ 		finger.at = finger.downAt;
+ 		finger.downTime = timeMs;
+ 		finger.holdArmed = FALSE;
++		finger.placeAnchored = FALSE;
+ 		return TRUE;
+ 	}
+ 
+@@ -468,6 +501,7 @@ Bool ClassicTouch_pointerDown( Int64 id, Int x, Int y, UnsignedInt timeMs )
+ 	finger.at = finger.downAt;
+ 	finger.downTime = timeMs;
+ 	finger.holdArmed = FALSE;
++	finger.placeAnchored = FALSE;
+ 	theCoasting = FALSE;
+ 	mouseMove( x, y, timeMs );	///< the cursor, the ghost and the hints track the finger
+ 
+@@ -495,20 +529,46 @@ Bool ClassicTouch_pointerDown( Int64 id, Int x, Int y, UnsignedInt timeMs )
+ 		}
+ 	}
+ 
+-	if( inside( waypointButtonRect(), x, y ) )
++	// a second finger beside a buffered radar or placement finger takes the
++	// gesture over: neither has sent anything yet, so both simply become
++	// the camera gesture, as if the first had been a map finger all along
++	for( Int i = 0; i < theFingerCount - 1; ++i )
+ 	{
+-		finger.kind = FINGER_BUTTON;
++		Finger &other = theFingers[ i ];
++		if( ( other.kind == FINGER_RADAR || other.kind == FINGER_PLACE ) && !other.placeAnchored )
++			other.kind = FINGER_BATTLE;
++	}
++
++	const Bool onWindow = TheWindowManager->getWindowUnderCursor( x, y ) != NULL;
++	if( onWindow && onRadar( x, y ) )
++	{
++		// buffered: a tap orders, a hold looks -- the press must not reach
++		// the radar callback until the release says which
++		finger.kind = FINGER_RADAR;
++		if( battleFingers() >= 2 )
++			startGesture( timeMs );
++		return TRUE;
++	}
++
++	if( TheInGameUI->getPendingPlaceType() != NULL && !onWindow )
++	{
++		// buffered: the anchor goes out at this point only once a drag
++		// says rotate; a tap places here at the default angle
++		finger.kind = FINGER_PLACE;
++		if( battleFingers() >= 2 )
++			startGesture( timeMs );
+ 		return TRUE;
+ 	}
+ 
+-	if( TheWindowManager->getWindowUnderCursor( x, y ) != NULL || armed() )
++	if( onWindow || armed() )
+ 	{
+-		// a window, a placement or an armed command: the press goes to the
+-		// mouse now, and the window system, the placement anchor and the
+-		// attack circle do what they do for a held button
+-		finger.kind = armed() && TheWindowManager->getWindowUnderCursor( x, y ) == NULL
+-			? FINGER_LIVE : FINGER_GUI;
++		// a window or an armed command: the press goes to the mouse now,
++		// and the window system and the attack circle do what they do for
++		// a held button
++		finger.kind = armed() && !onWindow ? FINGER_LIVE : FINGER_GUI;
+ 		mouseButton( TRUE, FALSE, x, y, 1, timeMs );
++		if( finger.kind == FINGER_GUI )
++			reportUiHold( x, y, TRUE );
+ 		return TRUE;
+ 	}
+ 
+@@ -555,8 +615,31 @@ void ClassicTouch_pointerMove( Int64 id, Int x, Int y, UnsignedInt timeMs )
+ 			}
+ 			break;
+ 		}
++		case FINGER_GUI:
++			reportUiHold( x, y, TRUE );	///< the description follows the held finger
++			break;
++		case FINGER_RADAR:
++			// a drag carries the look with the finger, as dragging the
++			// radar's view rectangle does
++			if( movedPx( *finger ) > px( SLOP_DP ) )
++				radarLookAt( x, y );
++			break;
++		case FINGER_PLACE:
++			if( !finger->placeAnchored && movedPx( *finger ) > px( SLOP_DP ) )
++			{
++				// the drag says rotate: the anchor goes out at the
++				// ORIGINAL press point, exactly like a real mouse press,
++				// which fires before any drag -- PlaceEventTranslator
++				// anchors the building where the finger first touched,
++				// and every move after it is the rotation angle
++				mouseMove( finger->downAt.x, finger->downAt.y, timeMs );
++				mouseButton( TRUE, FALSE, finger->downAt.x, finger->downAt.y, 1, timeMs );
++				mouseMove( x, y, timeMs );
++				finger->placeAnchored = TRUE;
++			}
++			break;
+ 		default:
+-			break;	///< GUI and live fingers already fed the mouse their move; the gesture follows on the tick
++			break;	///< live fingers already fed the mouse their move; the gesture follows on the tick
+ 	}
+ }
+ 
+@@ -585,14 +668,51 @@ void ClassicTouch_pointerUp( Int64 id, Int x, Int y, UnsignedInt timeMs )
+ 	switch( done.kind )
+ 	{
+ 		case FINGER_GUI:
++		{
++			// a hold released while its description is up was a read, not
++			// a press: take the press back before the up, so the button
++			// never fires. A tap, or a hold released before the
++			// description appeared, still acts
++			const Bool readHold = ClassicTouch_isReadHold( timeMs - done.downTime,
++				TheControlBar != NULL && TheControlBar->isBuildTooltipLayoutVisible() );
++			reportUiHold( 0, 0, FALSE );
++			if( readHold )
++				withdrawReadButtonPress();
++			mouseMove( x, y, timeMs );
++			mouseButton( FALSE, FALSE, x, y, 1, timeMs );
++			break;
++		}
++
+ 		case FINGER_LIVE:
+ 			mouseMove( x, y, timeMs );
+ 			mouseButton( FALSE, FALSE, x, y, 1, timeMs );
+ 			break;
+ 
+-		case FINGER_BUTTON:
+-			if( inside( waypointButtonRect(), x, y ) )
+-				toggleWaypoints();
++		case FINGER_RADAR:
++		{
++			const ClassicRadarRelease release = ClassicTouch_classifyRadarRelease(
++				timeMs - done.downTime, movedPx( done ), px( SLOP_DP ), RADAR_LOOK_MS );
++			if( release == CLASSIC_RADAR_TAP )
++				clickPair( FALSE, x, y, 1, timeMs );	///< the radar callback orders or looks
++			else if( release == CLASSIC_RADAR_LOOK )
++				radarLookAt( done.downAt.x, done.downAt.y );
++			// a drag already carried the look with the finger
++			theLastSelectTapMs = 0;
++			break;
++		}
++
++		case FINGER_PLACE:
++			if( done.placeAnchored )
++			{
++				// the up commits the placement at the dragged angle, or
++				// resets the anchor to try again if the spot is illegal
++				// -- exactly a real mouse press-drag-release
++				mouseMove( x, y, timeMs );
++				mouseButton( FALSE, FALSE, x, y, 1, timeMs );
++			}
++			else
++				clickPair( FALSE, x, y, 1, timeMs );	///< a tap places here, default angle
++			theLastSelectTapMs = 0;
+ 			break;
+ 
+ 		case FINGER_GESTURE:
+@@ -615,10 +735,19 @@ void ClassicTouch_pointerUp( Int64 id, Int x, Int y, UnsignedInt timeMs )
+ 				if( ClassicTouch_isTwoFingerTap( timeMs - theGestureStartMs, midMoved,
+ 						spreadNow, theGestureSpread, px( SLOP_DP ) ) )
+ 				{
+-					if( armed() )
+-						clickPair( TRUE, mid.x, mid.y, 1, timeMs );
++					if( TheInGameUI->getGUICommand() != NULL || TheInGameUI->getPendingPlaceType() != NULL
++							|| TheInGameUI->isOrderKeyArmed() || TheInGameUI->isSignalArmed() )
++						clickPair( TRUE, mid.x, mid.y, 1, timeMs );	///< back out of the armed command
+ 					else
++					{
++						// the touch modes end with the selection in one
++						// gesture: a mode is a way of giving orders to
++						// the selection, and letting go of the units
++						// lets go of the mode
++						TheInGameUI->setForceAttackMode( FALSE );
++						TheInGameUI->setWaypointMode( FALSE );
+ 						clickPair( !TheGlobalData->rightButtonOrders(), mid.x, mid.y, 1, timeMs );
++					}
+ 					theLastSelectTapMs = 0;
+ 				}
+ 				break;
+@@ -686,27 +815,3 @@ GameMessageDisposition ClassicTouchTranslator::translateGameMessage( const GameM
+ 	}
+ 	return KEEP_MESSAGE;
+ }
+-
+-//-------------------------------------------------------------------------------------------------
+-
+-void ClassicTouch_draw( void )
+-{
+-	if( !matchShown() || TheInGameUI == NULL )
+-		return;
+-	const IRegion2D rect = waypointButtonRect();
+-	const Bool on = TheInGameUI->isInWaypointMode();
+-	const Color plate = on ? GameMakeColor( 14, 128, 56, 240 ) : GameMakeColor( 16, 20, 24, 150 );
+-	TheDisplay->drawFillRect( rect.lo.x, rect.lo.y, rect.hi.x - rect.lo.x, rect.hi.y - rect.lo.y, plate );
+-	TheDisplay->drawOpenRect( rect.lo.x, rect.lo.y, rect.hi.x - rect.lo.x, rect.hi.y - rect.lo.y,
+-		on ? 3.0f : 2.0f, on ? GameMakeColor( 150, 255, 180, 255 ) : GameMakeColor( 120, 130, 140, 255 ) );
+-
+-	// the plotted route: three points and the line through them
+-	const Int cx = (rect.lo.x + rect.hi.x) / 2, cy = (rect.lo.y + rect.hi.y) / 2;
+-	const Int step = px( 12.0f ), dot = max( 2, px( 3.0f ) );
+-	const Color ink = on ? GameMakeColor( 255, 255, 255, 255 ) : GameMakeColor( 150, 160, 170, 255 );
+-	TheDisplay->drawLine( cx - step, cy + step / 2, cx, cy - step / 2, 2.0f, ink );
+-	TheDisplay->drawLine( cx, cy - step / 2, cx + step, cy + step / 2, 2.0f, ink );
+-	TheDisplay->drawFillRect( cx - step - dot / 2, cy + step / 2 - dot / 2, dot, dot, ink );
+-	TheDisplay->drawFillRect( cx - dot / 2, cy - step / 2 - dot / 2, dot, dot, ink );
+-	TheDisplay->drawFillRect( cx + step - dot / 2, cy + step / 2 - dot / 2, dot, dot, ink );
+-}
+diff --git a/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/ControlBar/ControlBar.cpp b/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/ControlBar/ControlBar.cpp
+index 8c61f3d..b7248ce 100644
+--- a/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/ControlBar/ControlBar.cpp
++++ b/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/ControlBar/ControlBar.cpp
+@@ -2163,6 +2163,15 @@ ControlBar::ControlBar( void )
+ 	m_currentControlBarStage = CONTROL_BAR_STAGE_DEFAULT;
+ 	m_buildToolTipLayout = NULL;
+ 	m_showBuildToolTipLayout = FALSE;
++	m_touchForceAttackButton = NULL;
++	m_touchWaypointButton = NULL;
++	m_touchScatterButton = NULL;
++	m_touchFormationButton = NULL;
++	m_touchBuilderMoreButton = NULL;
++	m_touchBuilderBackButton = NULL;
++	m_orderPageObject = INVALID_ID;
++	m_touchHoldActive = FALSE;
++	m_touchHoldPoint.x = m_touchHoldPoint.y = 0;
+ 
+ 	// Added By Sadullah Nader
+ 	// initializing vars to zero
+@@ -3783,6 +3792,9 @@ void ControlBar::init( void )
+ 	// TheCommandStore loaded the buttons and sets before the game logic existed; their images are ours
+ 	postProcessCommands();
+ 
++	// the classic touch scheme's order buttons are built in code, not parsed
++	initTouchModeButtons();
++
+ 	// Init the scheme manager, this will call it's won INI init funciton.
+ 	m_controlBarSchemeManager = NEW ControlBarSchemeManager;
+ 	m_controlBarSchemeManager->init();
+@@ -3839,6 +3851,15 @@ void ControlBar::shutdownWindows( void )
+ 	}
+ 	m_buildToolTipLayout = NULL;
+ 	m_showBuildToolTipLayout = FALSE;
++	m_touchForceAttackButton = NULL;
++	m_touchWaypointButton = NULL;
++	m_touchScatterButton = NULL;
++	m_touchFormationButton = NULL;
++	m_touchBuilderMoreButton = NULL;
++	m_touchBuilderBackButton = NULL;
++	m_orderPageObject = INVALID_ID;
++	m_touchHoldActive = FALSE;
++	m_touchHoldPoint.x = m_touchHoldPoint.y = 0;
+ 
+ 	if( m_specialPowerLayout )
+ 	{
+@@ -4400,6 +4421,32 @@ void ControlBar::update( void )
+ 
+ 
+ 
++	// hold a command button to read its description (the classic touch scheme). On a
++	// mouse the popup is a hover affordance; a touchscreen has no hover, and a press
++	// cannot stand in for one, because the engine deliberately suppresses tooltips while
++	// a button is held (the window manager wipes the tooltip on the down and the grab
++	// branch returns before the tooltip block). So do not go through the window manager
++	// at all -- drive the popup directly from the held finger's point, re-hit-tested
++	// every frame: the bar rebuilds its command windows under a held finger, and a
++	// stored window pointer would go stale while the point survives. While the finger
++	// is genuinely held, assert the show flag directly: the popup's update deletes the
++	// layout on any frame the flag is clear, and a held finger IS the condition the flag
++	// expresses. Disabled buttons too: the enabled-only hit test lands on the panel
++	// behind a disabled button, so descend from that window again with ignoreEnabled --
++	// not a global ignoreEnabled test, which would also find the popup itself
++	if( m_touchHoldActive && TheGlobalData->m_touchMode == TOUCH_MODE_CLASSIC
++			&& TheInGameUI && !TheInGameUI->areTooltipsDisabled() && TheWindowManager )
++	{
++		GameWindow *held = TheWindowManager->getWindowUnderCursor( m_touchHoldPoint.x, m_touchHoldPoint.y );
++		if( held != NULL && !BitTest( held->winGetStyle(), GWS_PUSH_BUTTON ) )
++			held = held->winPointInChild( m_touchHoldPoint.x, m_touchHoldPoint.y, TRUE );
++		if( held != NULL && BitTest( held->winGetStyle(), GWS_PUSH_BUTTON ) )
++		{
++			showBuildTooltipLayout( held );
++			m_showBuildToolTipLayout = TRUE;
++		}
++	}
++
+ 	// every other use of m_buildToolTipLayout is null-guarded; this one was not
+ 	if( m_buildToolTipLayout && !m_buildToolTipLayout->isHidden())
+ 	{
+@@ -5947,6 +5994,95 @@ void ControlBar::postProcessCommands( void )
+ 	}
+ }
+ 
++//-------------------------------------------------------------------------------------------------
++void CommandButton::initTouchModeButton( GUICommandType command, const char *textLabel,
++		const char *descriptionLabel, const char *buttonImageName )
++{
++	m_command = command;
++	// CHECK_LIKE: the button stays drawn pressed while its mode is on, driven every frame
++	// by getCommandAvailability() returning COMMAND_ACTIVE -- the mechanism the game already
++	// uses for Overcharge. OK_FOR_MULTI_SELECT: both modes apply to whatever is selected.
++	m_options = CHECK_LIKE | OK_FOR_MULTI_SELECT;
++	m_textLabel = textLabel;
++	m_descriptionLabel = descriptionLabel;
++	m_buttonImageName = buttonImageName;
++	m_commandButtonBorder = COMMAND_BUTTON_BORDER_ACTION;
++	cacheButtonImage();
++}
++
++//-------------------------------------------------------------------------------------------------
++/** The classic touch scheme's order buttons, MYSOREZ's set: force attack, waypoints,
++	scatter, formation, and the page arrows for a bar with no room for them.
++
++	Built in code and injected into free command-grid slots at populate time
++	(addTouchOrderButtons), never parsed from INI: CommandButton.ini is CRC-covered, and a
++	button defined there would change the multiplayer fingerprint of every game.  The
++	pictures are the game's own where it has them -- SCCAttack is the attack cursor's art,
++	which is what the player sees when a force attack is about to happen; SSRally is the
++	flag the game puts on a rally point, the closest thing it has to "a point to go
++	through" -- and drawn at startup where it does not (W3DTouchButtonImages).  The
++	waypoint strings are the game's own too (CONTROLBAR:Waypoints, left over from a
++	waypoint button that never made it into a CommandSet); the rest are GameText's GX:
++	defaults.
++
++	A button with no picture would keep showing the previous command's art in its slot
++	(setControlCommand only ever sets an image, never clears one), which is worse than no
++	button at all: an install missing a picture simply does not get that button. */
++//-------------------------------------------------------------------------------------------------
++//-------------------------------------------------------------------------------------------------
++Bool ControlBar::isBuildTooltipLayoutVisible( void ) const
++{
++	return m_buildToolTipLayout != NULL && !m_buildToolTipLayout->isHidden();
++}
++
++//-------------------------------------------------------------------------------------------------
++void ControlBar::initTouchModeButtons( void )
++{
++	if( TheCommandStore == NULL )
++		return;
++
++	CommandButton *forceAttack = TheCommandStore->newRuntimeCommandButton( "GX_Command_TouchForceAttack" );
++	forceAttack->initTouchModeButton( GUI_COMMAND_GX_FORCE_ATTACK,
++			"GX:ForceAttack", "GX:ToolTipForceAttack", "SCCAttack" );
++	if( forceAttack->getButtonImage() != NULL )
++		m_touchForceAttackButton = forceAttack;
++
++	CommandButton *waypoints = TheCommandStore->newRuntimeCommandButton( "GX_Command_TouchWaypoints" );
++	waypoints->initTouchModeButton( GUI_COMMAND_WAYPOINTS,
++			"CONTROLBAR:Waypoints", "CONTROLBAR:ToolTipWayPoints", "SSRally" );
++	if( waypoints->getButtonImage() != NULL )
++		m_touchWaypointButton = waypoints;
++
++	CommandButton *scatter = TheCommandStore->newRuntimeCommandButton( "GX_Command_TouchScatter" );
++	scatter->initTouchModeButton( GUI_COMMAND_GX_SCATTER, "GX:Scatter", "GX:ToolTipScatter", "GXScatter" );
++	if( scatter->getButtonImage() != NULL )
++		m_touchScatterButton = scatter;
++
++	CommandButton *formation = TheCommandStore->newRuntimeCommandButton( "GX_Command_TouchFormation" );
++	formation->initTouchModeButton( GUI_COMMAND_GX_FORMATION, "GX:Formation", "GX:ToolTipFormation", "GXFormation" );
++	if( formation->getButtonImage() != NULL )
++		m_touchFormationButton = formation;
++
++	// the page arrows: a cyan down arrow for "more orders", an up arrow for "back", both
++	// drawn at startup; should that ever fail, SUFakeToggle -- the GLA worker's own "other
++	// page" arrow -- stands in for both
++	const char *moreImage = TheMappedImageCollection && TheMappedImageCollection->findImageByName( "GXBuilderPageMore" )
++		? "GXBuilderPageMore" : "SUFakeToggle";
++	const char *backImage = TheMappedImageCollection && TheMappedImageCollection->findImageByName( "GXBuilderPageBack" )
++		? "GXBuilderPageBack" : "SUFakeToggle";
++	CommandButton *builderMore = TheCommandStore->newRuntimeCommandButton( "GX_Command_TouchBuilderPageMore" );
++	builderMore->initTouchModeButton( GUI_COMMAND_GX_BUILDER_PAGE,
++			"GX:BuilderPageMore", "GX:ToolTipBuilderPageMore", moreImage );
++	CommandButton *builderBack = TheCommandStore->newRuntimeCommandButton( "GX_Command_TouchBuilderPageBack" );
++	builderBack->initTouchModeButton( GUI_COMMAND_GX_BUILDER_PAGE,
++			"GX:BuilderPageBack", "GX:ToolTipBuilderPageBack", backImage );
++	if( builderMore->getButtonImage() != NULL && builderBack->getButtonImage() != NULL )
++	{
++		m_touchBuilderMoreButton = builderMore;
++		m_touchBuilderBackButton = builderBack;
++	}
++}
++
+ //-------------------------------------------------------------------------------------------------
+ /** set the command for the button identified by the window name
+ 	* NOTE that parent may be NULL, it only helps to speed up the search for a particular
+diff --git a/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/ControlBar/ControlBarCommand.cpp b/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/ControlBar/ControlBarCommand.cpp
+index fd03954..259ce09 100644
+--- a/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/ControlBar/ControlBarCommand.cpp
++++ b/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/ControlBar/ControlBarCommand.cpp
+@@ -56,6 +56,7 @@
+ #include "GameLogic/Module/VeterancyGainCreate.h"
+ #include "GameLogic/Module/HackInternetAIUpdate.h"
+ #include "GameLogic/Weapon.h"
++#include "GameClient/ClassicTouch.h"
+ 
+ #include "GameClient/InGameUI.h"
+ #include "GameClient/Drawable.h"
+@@ -770,6 +771,9 @@ void ControlBar::populateCommand( Object *obj )
+ 
+ 	}  // end if
+ 
++	// the classic touch scheme's order buttons ride on the bar just populated
++	addTouchOrderButtons( commandSet, slot );
++
+ 	//
+ 	// to avoid a one frame delay where windows may become enabled/disabled, run the update
+ 	// at once to get it all in the correct state immediately
+@@ -1445,6 +1449,22 @@ CommandAvailability ControlBar::getCommandAvailability( const CommandButton *com
+ 			obj = NULL;
+ 	}
+ 
++	// the classic touch scheme's order buttons show a mode of the UI, not an ability of
++	// any one object, so none of the per-object tests below apply to them: pressed while
++	// the mode is on, available otherwise. Answered before those tests because in a
++	// multi-selection this runs once per selected object, and one disabled unit hiding
++	// the button would take the mode away from every other one
++	if( command != NULL && command == m_touchForceAttackButton )
++		return ( TheInGameUI && TheInGameUI->isInForceAttackMode() ) ? COMMAND_ACTIVE : COMMAND_AVAILABLE;
++	if( command != NULL && command == m_touchWaypointButton )
++		return ( TheInGameUI && TheInGameUI->isInWaypointMode() ) ? COMMAND_ACTIVE : COMMAND_AVAILABLE;
++	if( command != NULL && ( command == m_touchBuilderMoreButton || command == m_touchBuilderBackButton ) )
++		return COMMAND_AVAILABLE;
++	if( command != NULL && command == m_touchScatterButton )
++		return COMMAND_AVAILABLE;
++	if( command != NULL && command == m_touchFormationButton )
++		return isSelectionInFormation() ? COMMAND_ACTIVE : COMMAND_AVAILABLE;
++
+ 	//If we modify the button (like a gadget clock overlay), then sometimes we may wish to apply it to a specific different button.
+ 	//But if we don't specify anything (default), then make them the same.
+ 	if( !applyToWin )
+@@ -3031,3 +3051,293 @@ void ControlBar::updateSignalKeys( void )
+ 	parent->winHide( FALSE );
+ }
+ 
++//-------------------------------------------------------------------------------------------------
++// The classic touch scheme's order buttons (MYSOREZ's set, see initTouchModeButtons):
++// force attack, waypoints, scatter, formation, injected into the free cells of the bar
++// populateCommand just filled, with a second page when they do not fit.
++//-------------------------------------------------------------------------------------------------
++
++/** Is this set a builder's palette of structures (dozer, worker, GLA fake-building page)? */
++static Bool isBuilderCommandSet( const CommandSet *commandSet )
++{
++	if( commandSet == NULL )
++		return FALSE;
++	for( Int i = 0; i < MAX_COMMANDS_PER_SET; ++i )
++	{
++		const CommandButton *button = commandSet->getCommandButton( i );
++		if( button && button->getCommandType() == GUI_COMMAND_DOZER_CONSTRUCT )
++			return TRUE;
++	}
++	return FALSE;
++}
++
++/** Can this object be given a force-attack order at all?
++
++	Not Object::isAbleToAttack() on its own: that answers "is anything stopping it from
++	attacking right now" and is TRUE for an object with no weapon whatsoever, which put the
++	button on a dozer (seen on a device in MYSOREZ's testing). A real weapon is required --
++	on the object, or on a passenger its container lets fire out (a garrisoned building, an
++	Overlord bunker, a Humvee with infantry in it). */
++static Bool hasForceAttackWeapon( const Object *obj )
++{
++	// Object::hasAnyDamageWeapon() counts DAMAGE_DISARM, which is what a USA dozer clears
++	// mines with; game logic relies on that answer, so the UI walks the slots itself
++	for( Int slot = PRIMARY_WEAPON; slot < WEAPONSLOT_COUNT; ++slot )
++	{
++		const Weapon *weapon = obj->getWeaponInWeaponSlot( (WeaponSlotType)slot );
++		if( weapon && weapon->isDamageWeapon() && weapon->getDamageType() != DAMAGE_DISARM )
++			return TRUE;
++	}
++	return FALSE;
++}
++
++static Bool canBeOrderedToForceAttack( const Object *obj )
++{
++	if( !obj->isAbleToAttack() )
++		return FALSE;
++	if( hasForceAttackWeapon( obj ) )
++		return TRUE;
++
++	const ContainModuleInterface *contain = obj->getContain();
++	if( contain == NULL || contain->getContainCount() == 0 )
++		return FALSE;
++	const ContainedItemsList *passengers = contain->getContainedItemsList();
++	if( passengers == NULL )
++		return FALSE;
++	for( ContainedItemsList::const_iterator it = passengers->begin(); it != passengers->end(); ++it )
++	{
++		const Object *passenger = *it;
++		if( passenger && hasForceAttackWeapon( passenger ) && contain->isPassengerAllowedToFire( passenger->getID() ) )
++			return TRUE;
++	}
++	return FALSE;
++}
++
++//-------------------------------------------------------------------------------------------------
++/** The touch order buttons the current selection can use, in the order they are laid out:
++	force attack (a weapon), waypoints (something that moves), then scatter and formation
++	(two or more units that move -- what the keyboard's X and Ctrl+F are for). Only the
++	local player's own objects count: an order is only ever given to those. Returns how
++	many were written to out. */
++//-------------------------------------------------------------------------------------------------
++Int ControlBar::collectTouchOrderButtons( const CommandButton *out[], Int maxCount ) const
++{
++	if( TheInGameUI == NULL )
++		return 0;
++
++	Bool canAttack = FALSE;
++	Int movers = 0;
++	const DrawableList *selected = TheInGameUI->getAllSelectedDrawables();
++	for( DrawableListCIt it = selected->begin(); it != selected->end(); ++it )
++	{
++		const Object *obj = (*it)->getObject();
++		if( obj == NULL || !obj->isLocallyControlled() || obj->isKindOf( KINDOF_IGNORED_IN_GUI ) )
++			continue;
++		if( canBeOrderedToForceAttack( obj ) )
++			canAttack = TRUE;
++		if( obj->isMobile() && !obj->isKindOf( KINDOF_STRUCTURE ) )
++			++movers;
++	}
++
++	const CommandButton *wanted[ 4 ];
++	wanted[ 0 ] = canAttack ? m_touchForceAttackButton : NULL;
++	wanted[ 1 ] = movers > 0 ? m_touchWaypointButton : NULL;
++	wanted[ 2 ] = movers > 1 ? m_touchScatterButton : NULL;
++	wanted[ 3 ] = movers > 1 ? m_touchFormationButton : NULL;
++
++	Int count = 0;
++	for( Int b = 0; b < 4 && count < maxCount; ++b )
++		if( wanted[ b ] != NULL )
++			out[ count++ ] = wanted[ b ];
++	return count;
++}
++
++//-------------------------------------------------------------------------------------------------
++/** Is the selection one formation already? Then the formation button is lit, and pressing
++	it breaks the formation up -- what Ctrl+F does to a formation
++	(AIGroup::groupCreateFormation). Read only. */
++//-------------------------------------------------------------------------------------------------
++Bool ControlBar::isSelectionInFormation( void ) const
++{
++	if( TheInGameUI == NULL )
++		return FALSE;
++
++	FormationID formation = NO_FORMATION_ID;
++	const DrawableList *selected = TheInGameUI->getAllSelectedDrawables();
++	for( DrawableListCIt it = selected->begin(); it != selected->end(); ++it )
++	{
++		const Object *obj = (*it)->getObject();
++		if( obj == NULL || !obj->isLocallyControlled() || obj->isKindOf( KINDOF_IGNORED_IN_GUI ) )
++			continue;
++		if( !obj->isMobile() || obj->isKindOf( KINDOF_STRUCTURE ) )
++			continue;
++		if( obj->getFormationID() == NO_FORMATION_ID )
++			return FALSE;
++		if( formation == NO_FORMATION_ID )
++			formation = obj->getFormationID();
++		else if( obj->getFormationID() != formation )
++			return FALSE;
++	}
++	return formation != NO_FORMATION_ID;
++}
++
++//-------------------------------------------------------------------------------------------------
++/** The first selected object: which selection the order page was opened for. */
++//-------------------------------------------------------------------------------------------------
++static ObjectID orderPageKey( void )
++{
++	if( TheInGameUI == NULL )
++		return INVALID_ID;
++	const DrawableList *selected = TheInGameUI->getAllSelectedDrawables();
++	if( selected == NULL || selected->empty() )
++		return INVALID_ID;
++	const Object *obj = selected->front()->getObject();
++	return obj ? obj->getID() : INVALID_ID;
++}
++
++//-------------------------------------------------------------------------------------------------
++/** Put the touch order buttons (see collectTouchOrderButtons) on the command bar that was
++	just populated.
++
++	A slot is free only if the SET leaves it empty, not merely if its window is hidden right
++	now: a transport's passenger slots are hidden while nobody is inside, and a button
++	parked there would be displaced the moment someone boards. Slot 12 first -- in most
++	stock sets that carry Attack Move it is the one empty cell of the bottom row, between
++	Attack Move (11) and Guard (13) -- then leftwards from 10 (ClassicTouch_preferredOrderSlot).
++	Nothing already on the bar is ever covered.
++
++	When they do not all fit -- transports, whose passenger cells are taken -- and always on
++	a builder's bar, whose cells are a palette of structures where an order button would
++	read as one more building, they go on a second page. Page one is the stock bar with the
++	page arrow in its last cell; whatever the set keeps there (Stop, or a builder's Disarm
++	Mines) moves to a free slot, bottom row first, and still works: a command window
++	carries its own button, nothing looks the slot index up again. With no free slot (a
++	full set) it goes to page two. Page two holds that button if it moved there, then the
++	order buttons, from slot 1, and the arrow back in the last cell. */
++//-------------------------------------------------------------------------------------------------
++void ControlBar::addTouchOrderButtons( const CommandSet *commandSet, const CommandButton *slot[] )
++{
++	if( !ClassicTouch_enabled() )
++	{
++		m_orderPageObject = INVALID_ID;
++		return;
++	}
++
++	const CommandButton *wanted[ 4 ];
++	const Int count = collectTouchOrderButtons( wanted, 4 );
++	if( count == 0 )
++	{
++		m_orderPageObject = INVALID_ID;
++		return;
++	}
++
++	// the page arrow goes in the bar's last cell, whatever the layout: the highest slot
++	// that has a window
++	Int pageSlot = -1;
++	for( Int i = MAX_COMMANDS_PER_SET - 1; i >= 0 && pageSlot < 0; --i )
++		if( m_commandWindows[ i ] != NULL )
++			pageSlot = i;
++	if( pageSlot < 0 )
++		return;
++	const Int PAGE_SLOT = pageSlot;
++
++	Int freeSlots[ 11 ];
++	Int freeCount = 0;
++	for( Int k = 0; k < ClassicTouch_orderSlotCount(); ++k )
++	{
++		const Int i = ClassicTouch_preferredOrderSlot( k );
++		if( i >= 0 && i < MAX_COMMANDS_PER_SET && m_commandWindows[ i ] != NULL
++				&& commandSet->getCommandButton( i ) == NULL )
++			freeSlots[ freeCount++ ] = i;
++	}
++
++	if( !ClassicTouch_orderPageNeeded( isBuilderCommandSet( commandSet ), freeCount, count ) )
++	{
++		m_orderPageObject = INVALID_ID;
++		for( Int b = 0; b < count; ++b )
++		{
++			GameWindow *win = m_commandWindows[ freeSlots[ b ] ];
++			win->winHide( FALSE );
++			win->winEnable( TRUE );
++			setControlCommand( win, wanted[ b ] );
++		}
++		return;
++	}
++
++	GameWindow *pageWin = m_commandWindows[ PAGE_SLOT ];
++	if( m_touchBuilderMoreButton == NULL || m_touchBuilderBackButton == NULL )
++		return;
++
++	// what the set keeps in the arrow's cell moves to a free cell, bottom row first (odd
++	// indices), then the top row from the right. A full set has none: then it goes to the
++	// second page, first, ahead of the orders
++	const CommandButton *moved = slot[ PAGE_SLOT ];
++	const Bool movedShown = moved != NULL && !pageWin->winIsHidden();
++	Int moveTarget = -1;
++	if( movedShown )
++	{
++		static const Int moveSlots[] = { 11, 9, 7, 5, 3, 1, 12, 10, 8, 6, 4, 2, 0 };
++		for( size_t k = 0; k < ARRAY_SIZE( moveSlots ) && moveTarget < 0; ++k )
++		{
++			const Int i = moveSlots[ k ];
++			if( i != PAGE_SLOT && i < MAX_COMMANDS_PER_SET && m_commandWindows[ i ]
++					&& commandSet->getCommandButton( i ) == NULL )
++				moveTarget = i;
++		}
++	}
++	const CommandButton *overflow = ( movedShown && moveTarget < 0 ) ? moved : NULL;
++
++	const ObjectID key = orderPageKey();
++	if( key != INVALID_ID && m_orderPageObject == key )
++	{
++		for( Int i = 0; i < MAX_COMMANDS_PER_SET; ++i )
++			if( m_commandWindows[ i ] )
++				m_commandWindows[ i ]->winHide( TRUE );
++
++		const CommandButton *pageTwo[ 5 ];
++		Int pageTwoCount = 0;
++		if( overflow != NULL )
++			pageTwo[ pageTwoCount++ ] = overflow;
++		for( Int b = 0; b < count; ++b )
++			pageTwo[ pageTwoCount++ ] = wanted[ b ];
++
++		Int cell = 0;
++		for( Int b = 0; b < pageTwoCount && cell < PAGE_SLOT; ++b, ++cell )
++		{
++			GameWindow *win = m_commandWindows[ cell ];
++			if( win == NULL )
++				continue;
++			win->winHide( FALSE );
++			win->winEnable( TRUE );
++			setControlCommand( win, pageTwo[ b ] );
++		}
++
++		pageWin->winHide( FALSE );
++		pageWin->winEnable( TRUE );
++		setControlCommand( pageWin, m_touchBuilderBackButton );
++		return;
++	}
++	m_orderPageObject = INVALID_ID;
++
++	if( moveTarget >= 0 )
++	{
++		GameWindow *win = m_commandWindows[ moveTarget ];
++		win->winHide( FALSE );
++		win->winEnable( TRUE );
++		setControlCommand( win, moved );
++	}
++
++	pageWin->winHide( FALSE );
++	pageWin->winEnable( TRUE );
++	setControlCommand( pageWin, m_touchBuilderMoreButton );
++}
++
++//-------------------------------------------------------------------------------------------------
++/** Flip the bar between its stock page and the order page. UI only. */
++//-------------------------------------------------------------------------------------------------
++void ControlBar::toggleOrderPage( void )
++{
++	const ObjectID key = orderPageKey();
++	m_orderPageObject = ( key != INVALID_ID && m_orderPageObject != key ) ? key : INVALID_ID;
++	markUIDirty();
++}
+diff --git a/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/ControlBar/ControlBarCommandProcessing.cpp b/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/ControlBar/ControlBarCommandProcessing.cpp
+index ce1af50..0571d5c 100644
+--- a/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/ControlBar/ControlBarCommandProcessing.cpp
++++ b/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/ControlBar/ControlBarCommandProcessing.cpp
+@@ -971,7 +971,63 @@ CBCommandStatus ControlBar::processCommandUI( GameWindow *control,
+ 		
+ 		//---------------------------------------------------------------------------------------------
+ 		case GUI_COMMAND_WAYPOINTS:
++		{
++			// the classic touch scheme's waypoint button is Alt for a finger: it holds
++			// InGameUI's waypoint mode on until pressed again, and every order given
++			// meanwhile is MSG_ADD_WAYPOINT, exactly as while Alt is held. Only that
++			// button: GUI_COMMAND_WAYPOINTS was never given behaviour for a button from
++			// the INI
++			if( commandButton != m_touchWaypointButton )
++				break;
++			const Bool enable = !TheInGameUI->isInWaypointMode();
++			TheInGameUI->setWaypointMode( enable );
++			if( enable )
++				TheInGameUI->setForceAttackMode( FALSE );
++			break;
++		}
++
++		//---------------------------------------------------------------------------------------------
++		case GUI_COMMAND_GX_FORCE_ATTACK:
++		{
++			// Ctrl for a finger: switches InGameUI's force-attack mode; while it is on,
++			// the classic scheme's taps feed the left button CommandXlat aims force fire
++			// with. A mode, like the waypoint button: on until this button is pressed
++			// again (or the selection is cancelled), so artillery can be aimed shot
++			// after shot
++			const Bool enable = !TheInGameUI->isInForceAttackMode();
++			TheInGameUI->setForceAttackMode( enable );
++			if( enable )
++				TheInGameUI->setWaypointMode( FALSE );
++			break;
++		}
++
++		//---------------------------------------------------------------------------------------------
++		case GUI_COMMAND_GX_BUILDER_PAGE:
++		{
++			// page arrow on a builder's bar, or any bar without room. UI only: no message
++			// reaches the logic, so it cannot affect a replay or a network game
++			toggleOrderPage();
+ 			break;
++		}
++
++		//---------------------------------------------------------------------------------------------
++		case GUI_COMMAND_GX_SCATTER:
++		{
++			// X for a finger: what MSG_META_SCATTER sends. Works on the selected team
++			TheMessageStream->appendMessage( GameMessage::MSG_DO_SCATTER );
++			break;
++		}
++
++		//---------------------------------------------------------------------------------------------
++		case GUI_COMMAND_GX_FORMATION:
++		{
++			// Ctrl+F for a finger: what MSG_META_CREATE_FORMATION sends. On a group that
++			// already is one formation the logic breaks it up instead
++			// (AIGroup::groupCreateFormation), which is why the button is lit while the
++			// selection is in formation
++			TheMessageStream->appendMessage( GameMessage::MSG_CREATE_FORMATION );
++			break;
++		}
+ 
+ 		//-------------------------------------------------------------------------------------------------
+ 		case GUI_COMMAND_EXIT_CONTAINER:
+diff --git a/GeneralsMD/Code/GameEngine/Source/GameClient/GameText.cpp b/GeneralsMD/Code/GameEngine/Source/GameClient/GameText.cpp
+index 44a88a5..fc925f4 100644
+--- a/GeneralsMD/Code/GameEngine/Source/GameClient/GameText.cpp
++++ b/GeneralsMD/Code/GameEngine/Source/GameClient/GameText.cpp
+@@ -1431,6 +1431,32 @@ UnicodeString GameTextManager::fetch( const Char *label, Bool *exists )
+ 	if( lookUp == NULL )
+ 	{
+ 
++		// the classic touch scheme's order buttons carry GX: labels no shipped language
++		// pack holds; their English defaults stand in until a pack translates them
++		{
++			struct GXEnglishDefault { const char *label; const WideChar *text; };
++			static const GXEnglishDefault gxDefaults[] =
++			{
++				{ "GX:ForceAttack", u"Force Attack" },
++				{ "GX:ToolTipForceAttack", u"Attack whatever you tap, even your own units or empty ground, until you press this again" },
++				{ "GX:BuilderPageMore", u"More Orders" },
++				{ "GX:ToolTipBuilderPageMore", u"Show more orders: force attack, waypoints, scatter, formation" },
++				{ "GX:BuilderPageBack", u"Back" },
++				{ "GX:ToolTipBuilderPageBack", u"Back to this unit's own buttons" },
++				{ "GX:Scatter", u"Scatter" },
++				{ "GX:ToolTipScatter", u"The selected units spread out from their centre, away from artillery and bombs" },
++				{ "GX:Formation", u"Formation" },
++				{ "GX:ToolTipFormation", u"The selected units keep their places and move together at the speed of the slowest. Press again to break the formation" },
++			};
++			for( size_t i = 0; i < ARRAY_SIZE( gxDefaults ); ++i )
++				if( strcmp( gxDefaults[ i ].label, label ) == 0 )
++				{
++					if( exists )
++						*exists = TRUE;
++					return UnicodeString( gxDefaults[ i ].text );
++				}
++		}
++
+ 		// string not found
+ 		if( exists )
+ 			*exists = FALSE;
+diff --git a/GeneralsMD/Code/GameEngineDevice/Include/W3DDevice/GameClient/W3DTouchButtonImages.h b/GeneralsMD/Code/GameEngineDevice/Include/W3DDevice/GameClient/W3DTouchButtonImages.h
+new file mode 100644
+index 0000000..ca028ef
+--- /dev/null
++++ b/GeneralsMD/Code/GameEngineDevice/Include/W3DDevice/GameClient/W3DTouchButtonImages.h
+@@ -0,0 +1,14 @@
++/* Command & Conquer Generals Zero Hour - GPL-3.0-or-later */
++
++// W3DTouchButtonImages.h: pictures for the command-bar buttons the classic
++// touch scheme adds and the game has no art for: the page arrows
++// (GXBuilderPageMore, GXBuilderPageBack), scatter (GXScatter), formation
++// (GXFormation) and a drawn force-attack crosshair (GXForceAttack) for
++// installs whose SCCAttack texture is missing.  Drawn once, at display
++// init, into textures the display owns and registered in the mapped-image
++// collection by name, where the control bar finds them like any other
++// button picture.
++
++#pragma once
++
++void W3DRegisterTouchButtonImages();
+diff --git a/GeneralsMD/Code/GameEngineDevice/Source/W3DDevice/GameClient/W3DDisplay.cpp b/GeneralsMD/Code/GameEngineDevice/Source/W3DDevice/GameClient/W3DDisplay.cpp
+index 308556c..d4e292a 100644
+--- a/GeneralsMD/Code/GameEngineDevice/Source/W3DDevice/GameClient/W3DDisplay.cpp
++++ b/GeneralsMD/Code/GameEngineDevice/Source/W3DDevice/GameClient/W3DDisplay.cpp
+@@ -66,6 +66,7 @@ static void drawFramerateBar(void);
+ #include "ffshadercache.h"
+ #include "dx11runtime.h"
+ #include "W3DDevice/GameClient/W3DCinematicCamera.h"
++#include "W3DDevice/GameClient/W3DTouchButtonImages.h"
+ #include "Common/Recorder.h"
+ #include "Common/PerfTimer.h"
+ #include "Common/JobSystem.h"
+@@ -1431,6 +1432,10 @@ void W3DDisplay::init( void )
+ 	DX8WebBrowser::Initialize();
+ #endif
+ 
++	// the classic touch scheme's drawn button pictures, registered before the control
++	// bar builds its runtime buttons from them
++	W3DRegisterTouchButtonImages();
++
+ 	// we're now online
+ 	m_initialized = true;
+ 	if( TheGlobalData->m_displayDebug )
+diff --git a/GeneralsMD/Code/GameEngineDevice/Source/W3DDevice/GameClient/W3DInGameUI.cpp b/GeneralsMD/Code/GameEngineDevice/Source/W3DDevice/GameClient/W3DInGameUI.cpp
+index 9220d6b..ab6ffa3 100644
+--- a/GeneralsMD/Code/GameEngineDevice/Source/W3DDevice/GameClient/W3DInGameUI.cpp
++++ b/GeneralsMD/Code/GameEngineDevice/Source/W3DDevice/GameClient/W3DInGameUI.cpp
+@@ -515,7 +515,6 @@ void W3DInGameUI::recordDraw( void )
+ 	TheDisplay->beginRecording( &m_hudOverlayDraw );
+ 	drawHudOverlay();
+ 	TouchControls_draw();		// over the command bar's windows too: a thumb's key may not hide under a panel
+-	ClassicTouch_draw();		// the waypoint key; the schemes never draw at once
+ 	TheDisplay->endRecording();
+ }
+ 
+diff --git a/GeneralsMD/Code/GameEngineDevice/Source/W3DDevice/GameClient/W3DTouchButtonImages.cpp b/GeneralsMD/Code/GameEngineDevice/Source/W3DDevice/GameClient/W3DTouchButtonImages.cpp
+new file mode 100644
+index 0000000..aba6a4d
+--- /dev/null
++++ b/GeneralsMD/Code/GameEngineDevice/Source/W3DDevice/GameClient/W3DTouchButtonImages.cpp
+@@ -0,0 +1,237 @@
++/*
++**	Command & Conquer Generals Zero Hour(tm)
++**	Copyright 2025 Electronic Arts Inc.
++**
++**	This program is free software: you can redistribute it and/or modify
++**	it under the terms of the GNU General Public License as published by
++**	the Free Software Foundation, either version 3 of the License, or
++**	(at your option) any later version.
++**
++**	This program is distributed in the hope that it will be useful,
++**	but WITHOUT ANY WARRANTY; without even the implied warranty of
++**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++**	GNU General Public License for more details.
++**
++**	You should have received a copy of the GNU General Public License
++**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
++*/
++
++// see W3DTouchButtonImages.h.
++//
++// The game has arrows of the right style only as 14x7 scroll-bar pieces, which turn into a smear
++// when a 60x48 button stretches them, and shipping a texture would mean writing into the player's
++// game folder. So the pictures are drawn here -- the way W3DRadar builds its images -- as a few
++// convex polygons in cyan with a dark rim and a drop shadow, on the dark steel of a command
++// button, with 4x4 supersampling so the edges stay smooth at the ~2.3x scale a command button is
++// shown at on a phone.
++
++#include <stdio.h>
++
++#include "Lib/BaseType.h"
++#include "Common/GameMemory.h"
++#include "GameClient/Image.h"
++#include "WW3D2/surfaceclass.h"
++#include "WW3D2/texture.h"
++#include "W3DDevice/GameClient/W3DTouchButtonImages.h"
++
++#include <math.h>
++
++namespace
++{
++	enum { TEX = 64, CELL_W = 60, CELL_H = 48, SS = 4, MAX_VERTS = 4, MAX_POLYS = 7 };
++
++	struct Poly
++	{
++		Int count;
++		Real x[ MAX_VERTS ];
++		Real y[ MAX_VERTS ];
++	};
++
++	struct Icon
++	{
++		const char *name;
++		Int count;
++		Poly polys[ MAX_POLYS ];
++	};
++
++	// A command button is 60x48; every shape keeps clear of the 1-pixel frame and the 2-pixel
++	// shadow.
++	const Icon kIcons[] =
++	{
++		// "More orders": one triangle pointing down.
++		{ "GXBuilderPageMore", 1, {
++			{ 3, { 30, 13, 47 }, { 39, 9, 9 } } } },
++		// "Back": one triangle pointing up.
++		{ "GXBuilderPageBack", 1, {
++			{ 3, { 30, 13, 47 }, { 9, 39, 39 } } } },
++		// Scatter: four arrowheads flying out of a centre point.
++		{ "GXScatter", 5, {
++			{ 4, { 26, 34, 34, 26 }, { 20, 20, 28, 28 } },
++			{ 3, { 30, 21, 39 }, { 4, 15, 15 } },
++			{ 3, { 30, 39, 21 }, { 44, 33, 33 } },
++			{ 3, { 7, 19, 19 }, { 24, 15, 33 } },
++			{ 3, { 53, 41, 41 }, { 24, 33, 15 } } } },
++		// Force attack: four arrowheads closing on a centre point -- a crosshair. Generals has no
++		// SCCAttack picture (the base game's cursors are animated files), and its mapped image name
++		// drew as a purple square there (owner, a29).
++		{ "GXForceAttack", 5, {
++			{ 4, { 28, 32, 32, 28 }, { 22, 22, 26, 26 } },
++			{ 3, { 30, 37, 23 }, { 18, 5, 5 } },
++			{ 3, { 30, 23, 37 }, { 30, 43, 43 } },
++			{ 3, { 22, 9, 9 }, { 24, 31, 17 } },
++			{ 3, { 38, 51, 51 }, { 24, 17, 31 } } } },
++		// Formation: two ranks of three, with the heading above them.
++		{ "GXFormation", 7, {
++			{ 3, { 30, 21, 39 }, { 4, 12, 12 } },
++			{ 4, { 13, 21, 21, 13 }, { 17, 17, 25, 25 } },
++			{ 4, { 26, 34, 34, 26 }, { 17, 17, 25, 25 } },
++			{ 4, { 39, 47, 47, 39 }, { 17, 17, 25, 25 } },
++			{ 4, { 13, 21, 21, 13 }, { 31, 31, 39, 39 } },
++			{ 4, { 26, 34, 34, 26 }, { 31, 31, 39, 39 } },
++			{ 4, { 39, 47, 47, 39 }, { 31, 31, 39, 39 } } } },
++	};
++
++	// How far (px,py) is inside the convex polygon, shifted by (dx,dy); negative outside.
++	Real insidePoly( const Poly &p, Real px, Real py, Real dx, Real dy )
++	{
++		// Winding sign so that "inside" is positive for every edge.
++		Real area = 0;
++		for( Int e = 0; e < p.count; ++e )
++		{
++			const Int n = ( e + 1 ) % p.count;
++			area += p.x[ e ] * p.y[ n ] - p.x[ n ] * p.y[ e ];
++		}
++		const Real sign = area > 0 ? -1.0f : 1.0f;
++
++		Real d = 1e9f;
++		for( Int e = 0; e < p.count; ++e )
++		{
++			const Int n = ( e + 1 ) % p.count;
++			const Real ax = p.x[ e ] + dx, ay = p.y[ e ] + dy;
++			const Real ex = p.x[ n ] - p.x[ e ], ey = p.y[ n ] - p.y[ e ];
++			const Real len = sqrtf( ex * ex + ey * ey );
++			d = min( d, sign * ( ( px - ax ) * ey - ( py - ay ) * ex ) / len );
++		}
++		return d;
++	}
++
++	// The deepest the point is inside any of the icon's polygons.
++	Real insideIcon( const Icon &icon, Real px, Real py, Real dx, Real dy )
++	{
++		Real d = -1e9f;
++		for( Int i = 0; i < icon.count; ++i )
++			d = max( d, insidePoly( icon.polys[ i ], px, py, dx, dy ) );
++		return d;
++	}
++
++	void registerIcon( const Icon &icon )
++	{
++		if( TheMappedImageCollection->findImageByName( icon.name ) != nullptr )
++			return;
++
++		TextureClass *texture = MSGNEW("TextureClass") TextureClass( TEX, TEX, WW3D_FORMAT_A8R8G8B8, MIP_LEVELS_1 );
++		SurfaceClass *surface = texture ? texture->Get_Surface_Level() : nullptr;
++		if( surface == nullptr || surface->Get_Bytes_Per_Pixel() != 4 )
++		{
++			fprintf( stderr, "[touchmodes] could not create the %s texture\n", icon.name );
++			REF_PTR_RELEASE( surface );
++			REF_PTR_RELEASE( texture );
++			return;
++		}
++
++		int pitch = 0;
++		UnsignedByte *bits = (UnsignedByte *)surface->Lock( &pitch );
++		if( bits == nullptr )
++		{
++			REF_PTR_RELEASE( surface );
++			REF_PTR_RELEASE( texture );
++			return;
++		}
++
++		for( Int y = 0; y < TEX; ++y )
++		{
++			UnsignedInt *row = (UnsignedInt *)( bits + y * pitch );
++			for( Int x = 0; x < TEX; ++x )
++			{
++				if( x >= CELL_W || y >= CELL_H )
++				{
++					row[ x ] = 0;
++					continue;
++				}
++				Real r = 0, g = 0, b = 0;
++				for( Int sy = 0; sy < SS; ++sy )
++				{
++					for( Int sx = 0; sx < SS; ++sx )
++					{
++						const Real px = x + ( sx + 0.5f ) / SS;
++						const Real py = y + ( sy + 0.5f ) / SS;
++
++						// steel background, lighter at the top
++						const Real shade = 62.0f - 34.0f * py / CELL_H;
++						Real cr = shade - 22.0f, cg = shade - 8.0f, cb = shade + 30.0f;
++
++						// drop shadow
++						if( insideIcon( icon, px, py, 2.0f, 2.0f ) >= 0 )
++						{
++							const Real a = 170.0f / 255.0f;
++							cr *= 1 - a; cg *= 1 - a; cb *= 1 - a;
++						}
++
++						// shape: dark rim one pixel wide, cyan fill
++						const Real d = insideIcon( icon, px, py, 0, 0 );
++						if( d >= 1.0f )
++						{
++							cr = 90; cg = 215; cb = 255;
++						}
++						else if( d >= 0 )
++						{
++							cr = 30; cg = 110; cb = 170;
++						}
++
++						// button frame
++						if( px < 1.0f || py < 1.0f || px >= CELL_W - 1.0f || py >= CELL_H - 1.0f )
++						{
++							cr = 120; cg = 140; cb = 190;
++						}
++
++						r += cr; g += cg; b += cb;
++					}
++				}
++				const Real n = (Real)( SS * SS );
++				const UnsignedInt R = (UnsignedInt)clamp( 0.0f, r / n, 255.0f );
++				const UnsignedInt G = (UnsignedInt)clamp( 0.0f, g / n, 255.0f );
++				const UnsignedInt B = (UnsignedInt)clamp( 0.0f, b / n, 255.0f );
++				row[ x ] = 0xFF000000u | ( R << 16 ) | ( G << 8 ) | B;
++			}
++		}
++		surface->Unlock();
++		REF_PTR_RELEASE( surface );
++
++		Image *image = newInstance(Image);
++		image->setName( icon.name );
++		image->setStatus( IMAGE_STATUS_RAW_TEXTURE );
++		image->setRawTextureData( texture );	// the image keeps the reference
++		Region2D uv;
++		uv.lo.x = 0.0f;
++		uv.lo.y = 0.0f;
++		uv.hi.x = (Real)CELL_W / TEX;
++		uv.hi.y = (Real)CELL_H / TEX;
++		image->setUV( &uv );
++		image->setTextureWidth( TEX );
++		image->setTextureHeight( TEX );
++		ICoord2D size;
++		size.x = CELL_W;
++		size.y = CELL_H;
++		image->setImageSize( &size );
++		TheMappedImageCollection->addImage( image );
++	}
++}
++
++
++void W3DRegisterTouchButtonImages()
++{
++	if( TheMappedImageCollection == nullptr )
++		return;
++	for( size_t i = 0; i < ARRAY_SIZE( kIcons ); ++i )
++		registerIcon( kIcons[ i ] );
++}
+diff --git a/GeneralsMD/Code/Tests/test_gameengine.cpp b/GeneralsMD/Code/Tests/test_gameengine.cpp
+index 33a1238..31aa63a 100644
+--- a/GeneralsMD/Code/Tests/test_gameengine.cpp
++++ b/GeneralsMD/Code/Tests/test_gameengine.cpp
+@@ -12370,14 +12370,55 @@ TEST(army_drawer_geometry_stands_beside_the_bar)
+ 	CHECK( ArmyDrawer_leftEdgeFraction( FALSE, 492, 0, 720 ) == 0.0f );
+ }
+ 
+-TEST(waypoint_toggle_sends_the_shift_keys_own_messages)
+-{
+-	Bool on = FALSE;
+-	CHECK_EQ( ClassicTouch_waypointMessageFor( on ), GameMessage::MSG_META_BEGIN_WAYPOINTS );
+-	on = TRUE;	///< the toggle stays on until it is cancelled
+-	CHECK_EQ( ClassicTouch_waypointMessageFor( on ), GameMessage::MSG_META_END_WAYPOINTS );
+-	on = FALSE;
+-	CHECK_EQ( ClassicTouch_waypointMessageFor( on ), GameMessage::MSG_META_BEGIN_WAYPOINTS );
++TEST(order_buttons_stand_in_mysorez_slot_preference)
++{
++	// slot 12 first, then leftwards from 10: the order MYSOREZ lays the
++	// touch order buttons out in, and never a slot twice
++	CHECK_EQ( ClassicTouch_preferredOrderSlot( 0 ), 11 );
++	CHECK_EQ( ClassicTouch_preferredOrderSlot( 1 ), 9 );
++	CHECK_EQ( ClassicTouch_preferredOrderSlot( 2 ), 8 );
++	CHECK_EQ( ClassicTouch_preferredOrderSlot( 10 ), 0 );
++	CHECK_EQ( ClassicTouch_preferredOrderSlot( 11 ), -1 );
++	CHECK_EQ( ClassicTouch_preferredOrderSlot( -1 ), -1 );
++	for( Int k = 0; k < ClassicTouch_orderSlotCount(); ++k )
++		for( Int j = k + 1; j < ClassicTouch_orderSlotCount(); ++j )
++			CHECK( ClassicTouch_preferredOrderSlot( k ) != ClassicTouch_preferredOrderSlot( j ) );
++}
++
++TEST(order_page_only_when_the_bar_has_no_room)
++{
++	// a builder's palette always pages; any other bar pages only when the
++	// free cells cannot hold the buttons the selection can use
++	CHECK( ClassicTouch_orderPageNeeded( TRUE, 11, 1 ) );
++	CHECK( ClassicTouch_orderPageNeeded( TRUE, 0, 4 ) );
++	CHECK( !ClassicTouch_orderPageNeeded( FALSE, 4, 4 ) );
++	CHECK( !ClassicTouch_orderPageNeeded( FALSE, 11, 4 ) );
++	CHECK( ClassicTouch_orderPageNeeded( FALSE, 3, 4 ) );
++	CHECK( ClassicTouch_orderPageNeeded( FALSE, 0, 1 ) );
++}
++
++TEST(read_hold_withdraws_only_after_the_description)
++{
++	// the press is taken back only when the description has been up for
++	// the read threshold: a tap, and a hold released before the
++	// description appeared, still act
++	CHECK( ClassicTouch_isReadHold( 600, TRUE ) );
++	CHECK( ClassicTouch_isReadHold( 5000, TRUE ) );
++	CHECK( !ClassicTouch_isReadHold( 599, TRUE ) );
++	CHECK( !ClassicTouch_isReadHold( 5000, FALSE ) );
++	CHECK( !ClassicTouch_isReadHold( 0, FALSE ) );
++}
++
++TEST(radar_finger_tap_looks_or_drags)
++{
++	// a tap is the radar's left click, a still hold is the look, and a
++	// drag carries the look with the finger however quick it was
++	CHECK_EQ( ClassicTouch_classifyRadarRelease( 120, 4, 24, 600 ), CLASSIC_RADAR_TAP );
++	CHECK_EQ( ClassicTouch_classifyRadarRelease( 599, 24, 24, 600 ), CLASSIC_RADAR_TAP );
++	CHECK_EQ( ClassicTouch_classifyRadarRelease( 600, 0, 24, 600 ), CLASSIC_RADAR_LOOK );
++	CHECK_EQ( ClassicTouch_classifyRadarRelease( 5000, 24, 24, 600 ), CLASSIC_RADAR_LOOK );
++	CHECK_EQ( ClassicTouch_classifyRadarRelease( 120, 25, 24, 600 ), CLASSIC_RADAR_DRAG_LOOK );
++	CHECK_EQ( ClassicTouch_classifyRadarRelease( 5000, 200, 24, 600 ), CLASSIC_RADAR_DRAG_LOOK );
+ }
+ 
+ /** The touch layer's arithmetic: a dp is the screen height over 460.8, never rounds a real size to
+-- 
+2.43.0
+

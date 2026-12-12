@@ -1,0 +1,195 @@
+From 96ac65f32c5aaa82a47c60143c21067dc63b3454 Mon Sep 17 00:00:00 2001
+From: Louay0khaled <louay.o.khaled@gmail.com>
+Date: Sat, 12 Dec 2026 15:33:18 +0000
+Subject: [PATCH 25/27] step 4d: SaveLoad/PopupSaveLoad classic in mode 2
+
+Ten of eleven PopupSaveLoad sites are sheet re-flow and gate on
+TouchUI_phoneSheets; the hovered-row site stays TouchUI_enabled
+(a finger in classic too). The shared SinglePlayerParts sheet
+machinery (touchBody/touchArea/fitting/touchKeys/screenFrame)
+gates the same way, or the desktop screen would draw over a
+sheet-fitted body. Touch row height (56 dp) is kept in classic:
+the design's 40 units are 17 dp at 1640x720.
+---
+ .../Include/GameClient/SinglePlayerParts.h    | 13 ++++---
+ .../GUI/GUICallbacks/Menus/PopupSaveLoad.cpp  | 38 +++++++++++--------
+ 2 files changed, 30 insertions(+), 21 deletions(-)
+
+diff --git a/GeneralsMD/Code/GameEngine/Include/GameClient/SinglePlayerParts.h b/GeneralsMD/Code/GameEngine/Include/GameClient/SinglePlayerParts.h
+index 1c553f4..1a8fc13 100644
+--- a/GeneralsMD/Code/GameEngine/Include/GameClient/SinglePlayerParts.h
++++ b/GeneralsMD/Code/GameEngine/Include/GameClient/SinglePlayerParts.h
+@@ -47,7 +47,8 @@
+ namespace SinglePlayerParts
+ {
+ 	//-----------------------------------------------------------------------------------------------
+-	// Touch mode (docs/plans/ANDROID-TOUCH-MENUS.md): a full screen is a sheet (TouchBox::Sheet), its
++	// Phone sheets (docs/plans/ANDROID-TOUCH-MENUS.md): in the twin-thumb scheme a full screen is a
++	// sheet (TouchBox::Sheet), its
+ 	// bar and key row at thumb size, so the body the design draws between them (LEFT to RIGHT, BODY_TOP
+ 	// to FOOT_RULE at 1080) is fitted whole into the sheet's body, at one scale, centred.  Every mapping
+ 	// below goes through it while a screen has it on (every Init sets it, on for a screen, off for a
+@@ -60,7 +61,7 @@ namespace SinglePlayerParts
+ 	inline IRegion2D &touchFitTarget( void ) { static IRegion2D r; return r; }
+ 	inline void touchBody( Bool on )
+ 	{
+-		touchFitOn() = on && TouchUI_enabled();
++		touchFitOn() = on && TouchUI_phoneSheets();
+ 		touchFitSource() = MenuBox::region( SinglePlayerLayout::LEFT, TOUCH_BODY_TOP, SinglePlayerLayout::RIGHT,
+ 			SinglePlayerLayout::FOOT_RULE );
+ 		touchFitTarget() = MenuBox::region( 0, 0, 0, 0 );
+@@ -68,11 +69,11 @@ namespace SinglePlayerParts
+ 	/// the 1080 rect source fitted whole into target on the screen, at one scale, centred across
+ 	inline void touchArea( const IRegion2D &source1080, const IRegion2D &target )
+ 	{
+-		touchFitOn() = TouchUI_enabled();
++		touchFitOn() = TouchUI_phoneSheets();
+ 		touchFitSource() = source1080;
+ 		touchFitTarget() = target;
+ 	}
+-	inline Bool fitting( void ) { return touchFitOn() && TouchUI_enabled(); }
++	inline Bool fitting( void ) { return touchFitOn() && TouchUI_phoneSheets(); }
+ 	/// pixels per 1080 unit and the screen point the 1080 origin lands on
+ 	inline void touchFit( Real &scale, Real &x0, Real &y0 )
+ 	{
+@@ -240,7 +241,7 @@ namespace SinglePlayerParts
+ 		* the others along its left at the sheet's key width.  Nothing when the flag is off. */
+ 	inline void touchKeys( GameWindow *back, GameWindow *primary, GameWindow *const *others, Int count )
+ 	{
+-		if( !TouchUI_enabled() )
++		if( !TouchUI_phoneSheets() )
+ 			return;
+ 		const TouchBox::Sheet s = TouchBox::sheet( TRUE );
+ 		TouchBox::place( back, s.back );
+@@ -259,7 +260,7 @@ namespace SinglePlayerParts
+ 	/// window, the subtitle after the title), else the board's panel and menuHeader
+ 	inline void screenFrame( DisplayString *title, DisplayString *subtitle )
+ 	{
+-		if( TouchUI_enabled() )
++		if( TouchUI_phoneSheets() )
+ 		{
+ 			const TouchBox::Sheet s = TouchBox::sheet( TRUE );
+ 			TouchBox::drawSheet( s, title, UIStyle::KEY_NORMAL, FALSE );
+diff --git a/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/GUICallbacks/Menus/PopupSaveLoad.cpp b/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/GUICallbacks/Menus/PopupSaveLoad.cpp
+index b9f73a7..6a3236e 100644
+--- a/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/GUICallbacks/Menus/PopupSaveLoad.cpp
++++ b/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/GUICallbacks/Menus/PopupSaveLoad.cpp
+@@ -190,7 +190,7 @@ static const char *kindKey( const SaveGameInfo &save )
+ /// the box's columns: the box's, and in touch mode Load Game's too (both are the same sheet there)
+ static Bool boxColumns( void )
+ {
+-	return isPopup || TouchUI_enabled();
++	return isPopup || TouchUI_phoneSheets();
+ }
+ 
+ /// the list's columns, where they stand at 1080: the screen's, or squeezed into the box
+@@ -198,7 +198,7 @@ static void saveColumns( SPL::Column *columns )
+ {
+ 	// touch: the columns at even steps across the sheet's body
+ 	for( Int c = 0; c < SPL::SAVE_COLUMNS; c++ )
+-		columns[ c ] = TouchUI_enabled() ? SPL::saveColumnEven( c, SPL::SAVE_BOX_LIST.lo.x, SPL::SAVE_BOX_LIST.hi.x )
++		columns[ c ] = TouchUI_phoneSheets() ? SPL::saveColumnEven( c, SPL::SAVE_BOX_LIST.lo.x, SPL::SAVE_BOX_LIST.hi.x )
+ 			: boxColumns() ? SPL::saveColumn( c, SPL::SAVE_BOX_LIST.lo.x, SPL::SAVE_BOX_LIST.hi.x ) : SPL::saveColumn( c );
+ }
+ 
+@@ -210,10 +210,10 @@ static void saveListDraw( GameWindow *list, WinInstanceData * )
+ 	saveColumns( columns );
+ 	const IRegion2D box = MenuBox::windowRect( list );
+ 	// touch: the rows run to the body's right edge, the heads' rule's and the key row's
+-	const Int right = TouchUI_enabled() ? box.hi.x
++	const Int right = TouchUI_phoneSheets() ? box.hi.x
+ 		: SPP::point( (Real)( boxColumns() ? SPL::SAVE_BOX_LIST.hi.x - 8 : SPL::SAVE_ROW_RIGHT ), 0.0f ).x;
+ 	// touch: a finger leaves the pointer where it lifted, so no row lights under it
+-	const Int selected = SPP::selectedRow( list ), hovered = TouchUI_enabled() ? -1 : SPP::hoveredRow( list );
++	const Int selected = SPP::selectedRow( list ), hovered = TouchUI_enabled() ? -1 : SPP::hoveredRow( list ) /* classic too: still a finger */;
+ 	const Int rows = SPP::rowCount( list );
+ 	const IRegion2D first = SPP::on( SPL::rect( columns[ 0 ].left, 0, columns[ 0 ].right, 1 ) );
+ 	Bool anySave = FALSE;
+@@ -279,7 +279,7 @@ static void saveListDraw( GameWindow *list, WinInstanceData * )
+ 	// the phone, at the rows' size on the desktop
+ 	if( !anySave )
+ 	{
+-		if( TouchUI_enabled() )
++		if( TouchUI_phoneSheets() )
+ 		{
+ 			GameFont *big = TouchUI_font( TOUCH_TEXT_TITLE_DP, FALSE );
+ 			MenuBox::words( saveText.get( UIStyle::fitKey( "GUI:SPNoSaves", big, box.hi.x - box.lo.x ) ), big, ( box.lo.x + box.hi.x ) / 2,
+@@ -462,7 +462,7 @@ static void saveSheetDraw( Bool overMatch )
+ static void saveScreenDraw( GameWindow *, WinInstanceData * )
+ {
+ 	using namespace UIStyle;
+-	if( TouchUI_enabled() )
++	if( TouchUI_phoneSheets() )
+ 	{
+ 		saveSheetDraw( FALSE );
+ 		return;
+@@ -491,7 +491,7 @@ static void saveBoxDraw( GameWindow *window, WinInstanceData * )
+ 	const Bool overMatch = TheShell == NULL || !TheShell->isShellActive();
+ 	// the in-game menu it opens from stays up under it: the glass alone let its words read through
+ 	MenuBox::fill( box, GameMakeColor( 0, 0, 0, 190 ) );
+-	if( TouchUI_enabled() )
++	if( TouchUI_phoneSheets() )
+ 	{
+ 		saveSheetDraw( overMatch );
+ 		return;
+@@ -511,7 +511,7 @@ static void saveDescDraw( GameWindow *window, WinInstanceData * )
+ 	using namespace UIStyle;
+ 	const IRegion2D box = MenuBox::windowRect( window );
+ 	MenuBox::fill( box, GameMakeColor( 0, 0, 0, 190 ) );
+-	if( TouchUI_enabled() )
++	if( TouchUI_phoneSheets() )
+ 	{
+ 		// touch: a sheet of its own, the text box and SAVE GAME at the body's top clear of the soft
+ 		// keyboard; its Cancel stands in BACK's place (touchLayout) and draws itself over the sheet's
+@@ -590,7 +590,7 @@ static void dressSaveLoad( WindowLayout *layout )
+ 	if( parent == NULL || listboxGames == NULL )
+ 		return;
+ 	SPP::touchBody( !isPopup );
+-	if( TouchUI_enabled() )
++	if( TouchUI_phoneSheets() )
+ 		touchLayout();
+ 	parent->winSetDrawFunc( isPopup ? saveBoxDraw : saveScreenDraw );
+ 	if( !isPopup && parent->winGetParent() )
+@@ -602,25 +602,33 @@ static void dressSaveLoad( WindowLayout *layout )
+ 	SPP::takeOver( listboxGames, saveListDraw );
+ 	GadgetListBoxSetFont( listboxGames, UIStyle::menuFont( UIStyle::MENU_TEXT_LABEL ) );
+ 	SPP::setEntry( editDesc );
+-	if( editDesc && TouchUI_enabled() )
++	if( editDesc && TouchUI_phoneSheets() )
+ 		GadgetTextEntrySetFont( editDesc, TouchBox::body() );
+ 	SPP::key( TheWindowManager->winGetWindowFromId( NULL, buttonBackKey ), "GUI:Back", FALSE );
+ 	SPP::key( TheWindowManager->winGetWindowFromId( NULL, buttonDeleteKey ), "GUI:SPDelete", FALSE );
+ 	// touch: the description's Cancel is its sheet's BACK
+-	SPP::key( TheWindowManager->winGetWindowFromId( NULL, buttonSaveDescCancel ), TouchUI_enabled() ? "GUI:Back" : "GUI:Cancel", FALSE );
++	SPP::key( TheWindowManager->winGetWindowFromId( NULL, buttonSaveDescCancel ), TouchUI_phoneSheets() ? "GUI:Back" : "GUI:Cancel", FALSE );
+ 	SPP::key( TheWindowManager->winGetWindowFromId( NULL, buttonSaveDescConfirm ), "GUI:SaveGame", TRUE );
+ 	GameWindow *save = TheWindowManager->winGetWindowFromId( NULL, buttonSaveKey );
+ 	if( save && currentLayoutType == SLLT_LOAD_ONLY )
+ 		save->winHide( TRUE );
+ }
+ 
+-/// a row's height at 1080: the design's, or in touch mode the 56 dp list row at the sheet's scale
++/// a row's height at 1080: the design's, or under a touch scheme the 56 dp list row.  Classic
++/// keeps the touch row in its desktop box/screen: the design's 40 units are 27 px (17 dp) at
++/// 1640x720, under any finger target, where 56 dp shows fewer rows and the list scrolls.
+ static Int saveRowUnits( void )
+ {
+-	if( !SPP::fitting() )
++	if( !TouchUI_enabled() )
+ 		return SPL::SAVE_ROW_HEIGHT;
+-	Real scale, x0, y0;
+-	SPP::touchFit( scale, x0, y0 );
++	Real scale;
++	if( SPP::fitting() )
++	{
++		Real x0, y0;
++		SPP::touchFit( scale, x0, y0 );
++	}
++	else
++		scale = (Real)TheDisplay->getHeight() / 1080.0f;
+ 	return max( (Int)SPL::SAVE_ROW_HEIGHT, (Int)( TouchUI_listRow() / max( 0.01f, scale ) + 0.999f ) );
+ }
+ 
+-- 
+2.43.0
+

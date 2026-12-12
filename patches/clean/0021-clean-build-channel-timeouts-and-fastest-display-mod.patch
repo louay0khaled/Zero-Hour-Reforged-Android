@@ -1,0 +1,172 @@
+From cc340072b6b4d7abe1ca86f554be56bf08b9ff78 Mon Sep 17 00:00:00 2001
+From: Louay0khaled <louay.o.khaled@gmail.com>
+Date: Sat, 12 Dec 2026 15:28:15 +0000
+Subject: [PATCH 21/27] clean build: channel timeouts and fastest display mode
+ pin (5j without Arabic/version)
+
+---
+ .../olcayseygan/zerohourreforged/Channel.java | 21 +++++++-
+ .../olcayseygan/zerohourreforged/Servers.java |  2 +-
+ .../zerohourreforged/ZeroHourActivity.java    | 50 +++++++++++++++++++
+ .../PosixDevice/Render/PosixDirect3D9.cpp     | 12 ++++-
+ 4 files changed, 81 insertions(+), 4 deletions(-)
+
+diff --git a/GeneralsMD/Android/app/src/main/java/io/github/olcayseygan/zerohourreforged/Channel.java b/GeneralsMD/Android/app/src/main/java/io/github/olcayseygan/zerohourreforged/Channel.java
+index 45aa11d..f011697 100644
+--- a/GeneralsMD/Android/app/src/main/java/io/github/olcayseygan/zerohourreforged/Channel.java
++++ b/GeneralsMD/Android/app/src/main/java/io/github/olcayseygan/zerohourreforged/Channel.java
+@@ -345,9 +345,26 @@ final class Channel {
+     }
+ 
+     private static byte[] get(String url, int limit) throws IOException {
++        // Slow mobile links (Louay's Syrian data) need room: a 3s connect and 5s read
++        // starved the 1.2MB signed list and the home screen read it as "No internet".
++        // One retry after a short pause covers a dropped first attempt.
++        IOException last = null;
++        for (int attempt = 0; attempt < 2; attempt++) {
++            try {
++                return getOnce(url, limit);
++            } catch (IOException e) {
++                last = e;
++                android.util.Log.w("Channel", "fetch " + url + " attempt " + attempt + ": " + e);
++                try { Thread.sleep(800); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); break; }
++            }
++        }
++        throw last;
++    }
++
++    private static byte[] getOnce(String url, int limit) throws IOException {
+         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+-        c.setConnectTimeout(3000);
+-        c.setReadTimeout(5000);
++        c.setConnectTimeout(10000);
++        c.setReadTimeout(25000);
+         c.setUseCaches(false);
+         try (InputStream in = c.getInputStream()) {
+             if (c.getResponseCode() != 200)
+diff --git a/GeneralsMD/Android/app/src/main/java/io/github/olcayseygan/zerohourreforged/Servers.java b/GeneralsMD/Android/app/src/main/java/io/github/olcayseygan/zerohourreforged/Servers.java
+index 51388d0..aa00343 100644
+--- a/GeneralsMD/Android/app/src/main/java/io/github/olcayseygan/zerohourreforged/Servers.java
++++ b/GeneralsMD/Android/app/src/main/java/io/github/olcayseygan/zerohourreforged/Servers.java
+@@ -37,7 +37,7 @@ final class Servers {
+     }
+ 
+     private static final String SERVERS_PATH = "/api/online/servers";
+-    private static final int PING_TIMEOUT_MS = 3000, LIST_TIMEOUT_MS = 5000, LIST_LIMIT = 1 << 20;
++    private static final int PING_TIMEOUT_MS = 3000, LIST_TIMEOUT_MS = 15000, LIST_LIMIT = 1 << 20;
+     // A list longer than this is the site gone wrong, not a fleet; the rest read as not answering.
+     private static final int MAX_PINGED = 16;
+     // The host goes onto the game's command line, split on spaces: names and IPv4 only.
+diff --git a/GeneralsMD/Android/app/src/main/java/io/github/olcayseygan/zerohourreforged/ZeroHourActivity.java b/GeneralsMD/Android/app/src/main/java/io/github/olcayseygan/zerohourreforged/ZeroHourActivity.java
+index 97b2c9c..32162c2 100644
+--- a/GeneralsMD/Android/app/src/main/java/io/github/olcayseygan/zerohourreforged/ZeroHourActivity.java
++++ b/GeneralsMD/Android/app/src/main/java/io/github/olcayseygan/zerohourreforged/ZeroHourActivity.java
+@@ -6,7 +6,10 @@ import android.os.Bundle;
+ import android.system.ErrnoException;
+ import android.system.Os;
+ import android.util.Log;
++import android.view.Display;
++import android.view.Surface;
+ import android.view.SurfaceHolder;
++import android.view.WindowManager;
+ 
+ import java.io.File;
+ import java.util.ArrayList;
+@@ -33,6 +36,9 @@ public class ZeroHourActivity extends SDLActivity {
+     /** A game is up in this process: the launcher icon goes straight back to it. */
+     static volatile boolean running;
+ 
++    /** The refresh rate the window asks the panel for; 0 leaves the panel to the system. */
++    private float pinnedRefreshRate;
++
+     static File dataFolder(Context context) {
+         File folder = context.getExternalFilesDir(null);
+         return folder != null ? folder : context.getFilesDir();
+@@ -64,6 +70,41 @@ public class ZeroHourActivity extends SDLActivity {
+         if (!new File(data, "overlay").isDirectory())
+             Log.e(TAG, "no overlay/ in " + data + ": push build-android.sh's overlay folder (android-push-data.ps1)");
+         super.onCreate(savedInstanceState);
++        pinFastestDisplayMode();
++    }
++
++    /**
++     * Ask the panel for its fastest refresh rate at its own resolution, so presented frames are
++     * not capped by whichever mode the system happened to leave the display in. The window
++     * preference picks the mode; the surface frame rate (in surfaceChanged) holds it. The system
++     * stays the final arbiter and may refuse, which is harmless. A gx-no120.flag file in the
++     * data folder turns the pin off without a rebuild.
++     */
++    private void pinFastestDisplayMode() {
++        if (new File(dataFolder(), "gx-no120.flag").exists()) {
++            Log.i(TAG, "display pin off (gx-no120.flag)");
++            return;
++        }
++        Display display = getDisplay();
++        if (display == null)
++            return;
++        Display.Mode current = display.getMode();
++        Display.Mode fastest = current;
++        for (Display.Mode mode : display.getSupportedModes())
++            if (mode.getPhysicalWidth() == current.getPhysicalWidth()
++                    && mode.getPhysicalHeight() == current.getPhysicalHeight()
++                    && mode.getRefreshRate() > fastest.getRefreshRate())
++                fastest = mode;
++        pinnedRefreshRate = fastest.getRefreshRate();
++        if (fastest.getModeId() != current.getModeId()) {
++            WindowManager.LayoutParams attributes = getWindow().getAttributes();
++            attributes.preferredDisplayModeId = fastest.getModeId();
++            attributes.preferredRefreshRate = fastest.getRefreshRate();
++            getWindow().setAttributes(attributes);
++        }
++        Log.i(TAG, "display pin: " + current.getPhysicalWidth() + "x" + current.getPhysicalHeight()
++                + " at " + pinnedRefreshRate + " Hz (mode " + fastest.getModeId()
++                + ", was " + current.getRefreshRate() + " Hz)");
+     }
+ 
+     /** SdlGpuFrame.cpp: the game lets go of the surface before SDL releases its window, and claims the new one. */
+@@ -86,6 +127,15 @@ public class ZeroHourActivity extends SDLActivity {
+             @Override
+             public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+                 super.surfaceChanged(holder, format, width, height);
++                if (pinnedRefreshRate > 0) {
++                    try {
++                        holder.getSurface().setFrameRate(pinnedRefreshRate,
++                                Surface.FRAME_RATE_COMPATIBILITY_DEFAULT,
++                                Surface.CHANGE_FRAME_RATE_ALWAYS);
++                    } catch (RuntimeException e) {
++                        Log.w(TAG, "surface frame rate " + pinnedRefreshRate + " refused", e);
++                    }
++                }
+                 try {
+                     nativeSurfaceBack();
+                 } catch (UnsatisfiedLinkError e) {
+diff --git a/GeneralsMD/Code/GameEngineDevice/Source/PosixDevice/Render/PosixDirect3D9.cpp b/GeneralsMD/Code/GameEngineDevice/Source/PosixDevice/Render/PosixDirect3D9.cpp
+index a7202e5..3ef1def 100644
+--- a/GeneralsMD/Code/GameEngineDevice/Source/PosixDevice/Render/PosixDirect3D9.cpp
++++ b/GeneralsMD/Code/GameEngineDevice/Source/PosixDevice/Render/PosixDirect3D9.cpp
+@@ -93,11 +93,21 @@ RenderResult PosixDirect3D9::GetAdapterDisplayMode(unsigned int adapter, D3DDISP
+ 	if (adapter != 0 || mode == NULL) {
+ 		return D3DERR_INVALIDCALL;
+ 	}
+-	// The desktop: a windowed back buffer takes its format.
++	// The desktop: a windowed back buffer takes its format. The size and refresh rate are the
++	// display's own (SDL's current mode), so pacing decisions and the smooth-motion log line
++	// report the panel the game really presents to; the fixed desktop below is only the
++	// fallback for a display SDL cannot describe yet (no video init, headless).
+ 	mode->Width = 1920;
+ 	mode->Height = 1080;
+ 	mode->RefreshRate = REFRESH_RATE;
+ 	mode->Format = D3DFMT_X8R8G8B8;
++	const SDL_DisplayMode *current = SDL_GetCurrentDisplayMode(SDL_GetPrimaryDisplay());
++	if (current != NULL && current->w > 0 && current->h > 0 && current->refresh_rate > 0.0f) {
++		const float density = current->pixel_density > 0.0f ? current->pixel_density : 1.0f;
++		mode->Width = (unsigned int)(current->w * density + 0.5f);
++		mode->Height = (unsigned int)(current->h * density + 0.5f);
++		mode->RefreshRate = (unsigned int)(current->refresh_rate + 0.5f);
++	}
+ 	return D3D_OK;
+ }
+ 
+-- 
+2.43.0
+

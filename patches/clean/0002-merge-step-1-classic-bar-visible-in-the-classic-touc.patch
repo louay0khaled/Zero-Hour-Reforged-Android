@@ -1,0 +1,134 @@
+From 757a5879915b16563b5d5435d932f601b6339c8a Mon Sep 17 00:00:00 2001
+From: Louay Khaled <louay0khaled@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 13:47:17 +0000
+Subject: [PATCH 02/27] merge step 1: classic bar visible in the classic touch
+ scheme
+
+keepDesktopBarAway() is now gated on the twin-thumb scheme
+explicitly, so the classic scheme plays on the desktop bar and
+powers tray as they stand; a mode switch through Options rebuilds
+the shell and bar (TouchMode is APPLY_SHELL_REBUILD), so no hidden
+state carries over.  forcePhoneOptions holds HudLayout at Classic
+(HUD_LAYOUT_RETAIL) under the classic scheme instead of the
+Reforged bar the twin-thumb scheme's hidden bar carries; every
+other phone ceiling is unchanged.
+
+New test touch_mode_split_and_classic_bar_hold pins the step 0
+accessor semantics, the HudLayout hold in both schemes, and the
+Options.ini TouchMode round-trip.
+---
+ .../Source/Common/OptionsCatalog.cpp          | 12 ++++--
+ .../Source/GameClient/TouchControls.cpp       |  6 ++-
+ GeneralsMD/Code/Tests/test_gameengine.cpp     | 42 +++++++++++++++++++
+ 3 files changed, 56 insertions(+), 4 deletions(-)
+
+diff --git a/GeneralsMD/Code/GameEngine/Source/Common/OptionsCatalog.cpp b/GeneralsMD/Code/GameEngine/Source/Common/OptionsCatalog.cpp
+index e80b1ae..d9c6ae8 100644
+--- a/GeneralsMD/Code/GameEngine/Source/Common/OptionsCatalog.cpp
++++ b/GeneralsMD/Code/GameEngine/Source/Common/OptionsCatalog.cpp
+@@ -1692,7 +1692,9 @@ static const PhoneOptionRow ThePhoneOptionRows[] =
+ 	{ "WaterReflectionDetail", FALSE },
+ 	{ "MapAwareWaveHeading", FALSE },
+ 	{ "UnderwaterClarity", FALSE },
+-	// the desktop's: keyboard light, mouse, the window and the HUD the touch controls replace
++	// the desktop's: keyboard light, mouse, the window and the HUD rows.  HudLayout is held, not
++	// simply off: at the Reforged bar under the twin-thumb controls, at Classic under the classic
++	// touch scheme (forcePhoneOptions)
+ 	{ "ChromaLighting", TRUE },
+ 	{ "EdgeScrollInWindowedMode", TRUE },
+ 	{ "HudLayout", TRUE },
+@@ -1720,8 +1722,12 @@ void forcePhoneOptions( void )
+ 	for( Int i = 0; i < (Int)( sizeof( ThePhoneOptionRows ) / sizeof( ThePhoneOptionRows[ 0 ] ) ); ++i )
+ 	{
+ 		const OptionDef *def = ThePhoneOptionRows[ i ].forcedOff ? findOptionDef( ThePhoneOptionRows[ i ].iniKey ) : NULL;
+-		if( def && def->get() != 0 )
+-			def->set( 0 );
++		// the classic touch scheme plays on the retail bar, so its HudLayout is held at Classic
++		// rather than at the Reforged bar the twin-thumb scheme's hidden bar carries
++		const Int forced = ( def && strcmp( def->iniKey, "HudLayout" ) == 0
++			&& TheGlobalData->m_touchMode == TOUCH_MODE_CLASSIC ) ? (Int)HUD_LAYOUT_RETAIL : 0;
++		if( def && def->get() != forced )
++			def->set( forced );
+ 	}
+ 
+ 	GlobalData *data = TheWritableGlobalData;
+diff --git a/GeneralsMD/Code/GameEngine/Source/GameClient/TouchControls.cpp b/GeneralsMD/Code/GameEngine/Source/GameClient/TouchControls.cpp
+index 443ca1f..aeecc74 100644
+--- a/GeneralsMD/Code/GameEngine/Source/GameClient/TouchControls.cpp
++++ b/GeneralsMD/Code/GameEngine/Source/GameClient/TouchControls.cpp
+@@ -6454,7 +6454,11 @@ void TouchControls_draw( void )
+ 	}
+ 	if (!controlsLive())
+ 		return;
+-	keepDesktopBarAway();
++	// the classic touch scheme plays on the desktop bar itself, so only the twin-thumb scheme
++	// keeps it away.  controlsLive() already implies that scheme; the explicit gate keeps the
++	// bar's visibility a property of the mode, not of the liveness checks above
++	if (TouchControls_enabled())
++		keepDesktopBarAway();
+ 	// the focus area's outline, for the layout's proof stills only: ZH_TOUCH_FOCUS=1 in the environment
+ 	static const Bool focusShown = getenv( "ZH_TOUCH_FOCUS" ) != NULL && getenv( "ZH_TOUCH_FOCUS" )[ 0 ] == '1';
+ 	if (focusShown)
+diff --git a/GeneralsMD/Code/Tests/test_gameengine.cpp b/GeneralsMD/Code/Tests/test_gameengine.cpp
+index 9aefa6d..750351a 100644
+--- a/GeneralsMD/Code/Tests/test_gameengine.cpp
++++ b/GeneralsMD/Code/Tests/test_gameengine.cpp
+@@ -2966,6 +2966,7 @@ TEST(alternate_mouse_moves_the_order_button_in_each_mouse)
+ 	TheWritableGlobalData = saved;
+ }
+ 
++
+ /* Player.cpp: the lobby's unit limit is 840 units shared out by the players who are not watching. */
+ TEST(unit_limit_shares_840_between_the_players)
+ {
+@@ -12230,6 +12231,47 @@ TEST(phone_options_hide_cap_and_leave_the_desktop_alone)
+ 	TheWritableGlobalData = saved;
+ }
+ 
++
++/** The touch mode split (merge step 0/1): the mode is the truth and the old master switch follows
++	it, the twin-thumb accessors answer for mode 1 alone, the phone generics for any scheme, the
++	Touch .wnd layouts for mode 1 alone, and the phone holds HudLayout at Classic under the classic
++	scheme where it held the Reforged bar before. */
++TEST(touch_mode_split_and_classic_bar_hold)
++{
++	GlobalData *saved = TheWritableGlobalData;
++	TheWritableGlobalData = NEW GlobalData;
++	GlobalData *data = TheWritableGlobalData;
++	const OptionDef *hud = findOptionDef( "HudLayout" );
++	const OptionDef *mode = findOptionDef( "TouchMode" );
++	CHECK( hud != NULL && mode != NULL );
++
++	data->setTouchMode( TOUCH_MODE_OFF );
++	CHECK( !data->m_touchControls && !TouchUI_enabled() && !TouchControls_enabled() && !TouchUI_touchLayouts() );
++
++	data->setTouchMode( TOUCH_MODE_TWIN_THUMB );
++	CHECK( data->m_touchControls && TouchUI_enabled() && TouchControls_enabled() && TouchUI_touchLayouts() );
++	hud->set( HUD_LAYOUT_RETAIL );
++	forcePhoneOptions();
++	CHECK_EQ( hud->get(), (Int)HUD_LAYOUT_CLASSIC );
++
++	data->setTouchMode( TOUCH_MODE_CLASSIC );
++	CHECK( data->m_touchControls && TouchUI_enabled() && !TouchControls_enabled() && !TouchUI_touchLayouts() );
++	hud->set( HUD_LAYOUT_CLASSIC );
++	forcePhoneOptions();
++	CHECK_EQ( hud->get(), (Int)HUD_LAYOUT_RETAIL );
++
++	// Options.ini's TouchMode line picks the scheme, and an absent line keeps the default
++	UserPreferences pref;
++	pref[ AsciiString( "TouchMode" ) ] = AsciiString( "2" );
++	data->setTouchMode( TOUCH_MODE_OFF );
++	loadOptionsFromPreferences( pref );
++	CHECK_EQ( mode->get(), (Int)TOUCH_MODE_CLASSIC );
++	CHECK( data->m_touchControls );
++
++	delete TheWritableGlobalData;
++	TheWritableGlobalData = saved;
++}
++
+ /** The touch layer's arithmetic: a dp is the screen height over 460.8, never rounds a real size to
+ 	 nothing, a font's points are three quarters of its em, and a layout's touch master is the same
+ 	 name with Touch before .wnd. */
+-- 
+2.43.0
+

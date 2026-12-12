@@ -1,0 +1,405 @@
+From f67adea947f8c482e9badab4881c836360cc9bc8 Mon Sep 17 00:00:00 2001
+From: Louay0khaled <louay.o.khaled@gmail.com>
+Date: Sat, 12 Dec 2026 15:31:56 +0000
+Subject: [PATCH 23/27] step 4a: classic main menu in mode 2
+
+EA 800x600 grid slots (ONLINE third when -online), panel column for
+campaign/Mods, default .wnd draw with no rail/wordmark, geometry
+tests in test_main_menu.inc. Rail/sheet paths untouched.
+---
+ .../Include/GameClient/MainMenuLayout.h       |  74 ++++++++
+ .../GUI/GUICallbacks/Menus/MainMenu.cpp       | 160 +++++++++++++++++-
+ GeneralsMD/Code/Tests/test_main_menu.inc      |  56 ++++++
+ 3 files changed, 288 insertions(+), 2 deletions(-)
+
+diff --git a/GeneralsMD/Code/GameEngine/Include/GameClient/MainMenuLayout.h b/GeneralsMD/Code/GameEngine/Include/GameClient/MainMenuLayout.h
+index 784e039..1a02f18 100644
+--- a/GeneralsMD/Code/GameEngine/Include/GameClient/MainMenuLayout.h
++++ b/GeneralsMD/Code/GameEngine/Include/GameClient/MainMenuLayout.h
+@@ -231,6 +231,80 @@ namespace MainMenuLayout
+ 		return rect( x0, top, x1, top + modeCardHeight( boardLeftX ) );
+ 	}
+ 
++	// the classic menu (TouchMode classic): EA's 800x600 grid as MainMenu.wnd authors it, the menu
++	// column on the right and the panel a Solo Play side or Mods opens in a column to its left.
++	// Slots step 40 and stand 36 tall, so no two overlap; ONLINE, when the launcher started the
++	// game with it, is simply the main list's third slot instead of lying over Single Player.
++	const Int CLASSIC_WIDTH = 800;
++	const Int CLASSIC_HEIGHT = 600;
++	const Int CLASSIC_MENU_LEFT = 540;
++	const Int CLASSIC_MENU_RIGHT = 748;
++	const Int CLASSIC_MENU_FRAME_LEFT = 532;
++	const Int CLASSIC_MENU_FRAME_RIGHT = 756;
++	const Int CLASSIC_MENU_TOP = 116;
++	const Int CLASSIC_PANEL_LEFT = 292;
++	const Int CLASSIC_PANEL_RIGHT = 500;
++	const Int CLASSIC_PANEL_FRAME_LEFT = 284;
++	const Int CLASSIC_PANEL_FRAME_RIGHT = 508;
++	const Int CLASSIC_PANEL_TOP = 84;
++	const Int CLASSIC_STEP = 40;
++	const Int CLASSIC_BUTTON_HEIGHT = 36;
++
++	inline Rect classicMenuButton( Int index )
++	{
++		const Int top = CLASSIC_MENU_TOP + index * CLASSIC_STEP;
++		return rect( CLASSIC_MENU_LEFT, top, CLASSIC_MENU_RIGHT, top + CLASSIC_BUTTON_HEIGHT );
++	}
++
++	inline Rect classicPanelButton( Int index )
++	{
++		const Int top = CLASSIC_PANEL_TOP + index * CLASSIC_STEP;
++		return rect( CLASSIC_PANEL_LEFT, top, CLASSIC_PANEL_RIGHT, top + CLASSIC_BUTTON_HEIGHT );
++	}
++
++	/// a column's frame: 8 over its first slot, 4 under its last (MainMenu.wnd's own frame bottoms:
++	/// 360 under six main buttons, 400 under seven, 240 under Load's three)
++	inline Rect classicMenuFrame( Int count )
++	{
++		return rect( CLASSIC_MENU_FRAME_LEFT, CLASSIC_MENU_TOP - 8, CLASSIC_MENU_FRAME_RIGHT,
++			CLASSIC_MENU_TOP + 4 + count * CLASSIC_STEP );
++	}
++
++	inline Rect classicPanelFrame( Int count )
++	{
++		return rect( CLASSIC_PANEL_FRAME_LEFT, CLASSIC_PANEL_TOP - 8, CLASSIC_PANEL_FRAME_RIGHT,
++			CLASSIC_PANEL_TOP + 4 + count * CLASSIC_STEP );
++	}
++
++	/// one section's share of the panel frame (tabs, missions, difficulty keys are children of
++	/// three different EA frames, so each frame stands over its own slots; the shares partition
++	/// classicPanelFrame with no overlap and no gap)
++	inline Rect classicPanelSectionFrame( Int first, Int count, Int total )
++	{
++		const Int top = first == 0 ? CLASSIC_PANEL_TOP - 8 : CLASSIC_PANEL_TOP + first * CLASSIC_STEP - 2;
++		const Int bottom = first + count >= total ? CLASSIC_PANEL_TOP + 4 + total * CLASSIC_STEP
++			: CLASSIC_PANEL_TOP + ( first + count ) * CLASSIC_STEP - 2;
++		return rect( CLASSIC_PANEL_FRAME_LEFT, top, CLASSIC_PANEL_FRAME_RIGHT, bottom );
++	}
++
++	/// the version under the menu frame (404 to 424 under a seven-button main list)
++	inline Rect classicVersionLabel( Int menuCount )
++	{
++		const Int top = classicMenuFrame( menuCount ).bottom + 4;
++		return rect( CLASSIC_MENU_LEFT, top, CLASSIC_MENU_RIGHT, top + 20 );
++	}
++
++	/// an 800x600 rect on a screen, stretched axis by axis with the layout loader's own truncation
++	/// (GameWindowManagerScript parseScreenRect), so a placed window lands where the loader put
++	/// the windows this branch does not move, the Logo among them
++	inline Rect onScreen800( const Rect &r, Int screenWidth, Int screenHeight )
++	{
++		const Real xScale = (Real)screenWidth / (Real)CLASSIC_WIDTH;
++		const Real yScale = (Real)screenHeight / (Real)CLASSIC_HEIGHT;
++		return rect( (Int)( (Real)r.left * xScale ), (Int)( (Real)r.top * yScale ),
++			(Int)( (Real)r.right * xScale ), (Int)( (Real)r.bottom * yScale ) );
++	}
++
+ 	/// a length at 1080 on a screen this many pixels tall
+ 	inline Int length( Real at1080, Int screenHeight )
+ 	{
+diff --git a/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/GUICallbacks/Menus/MainMenu.cpp b/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/GUICallbacks/Menus/MainMenu.cpp
+index 31e9ebe..2629803 100644
+--- a/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/GUICallbacks/Menus/MainMenu.cpp
++++ b/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/GUICallbacks/Menus/MainMenu.cpp
+@@ -37,6 +37,8 @@
+ // here.  Multiplayer opens the LAN lobby; online play is entered from the launcher, which starts the
+ // game with -online and -onlinelogin (Shell::showShell), and only such a game has an ONLINE key.
+ //
++// In the classic touch scheme the same windows stand on EA's 800x600 grid in their .wnd look
++// (layOutMenuClassic/dressMenuClassic); the rail and the phone sheet below are the other modes.
+ // On a touch phone (TouchUI_enabled) the same windows re-flow to the phone's sizes: the main rail at
+ // the bottom right with its buttons two to a row and EXIT at the top left; Solo Play, Load and every
+ // panel they open fill the safe area as a sheet (TouchBox.h), BACK in its bar; no hover card.  See
+@@ -389,6 +391,13 @@ static void shutdownComplete( WindowLayout *layout )
+ 
+ using MainMenuLayout::Rect;
+ 
++/// the classic touch scheme: EA's grid and .wnd look, the phone generics (hit growth, drag-scroll,
++/// long-press) still on through TouchUI_enabled; only the rail/sheet re-flow stands down
++static Bool classicMenu( void )
++{
++	return TheGlobalData != NULL && TheGlobalData->m_touchMode == TOUCH_MODE_CLASSIC;
++}
++
+ /// a 1080 length on this screen, by its height
+ static Int len( Real at1080 )
+ {
+@@ -423,7 +432,7 @@ static IRegion2D windowRegion( GameWindow *window )
+ 	* touch spec's: a label 13 dp, body 16, a key 18, a title 24, the wordmark 28. */
+ static GameFont *railFont( Int px1080, Bool bold )
+ {
+-	if( TouchUI_enabled() )
++	if( TouchUI_enabled() && !classicMenu() )
+ 	{
+ 		const Real dp = px1080 >= 45 ? 28.0f : px1080 >= 25 ? TOUCH_TEXT_TITLE_DP : px1080 >= 20 ? 18.0f
+ 			: px1080 >= 16 ? TOUCH_TEXT_BODY_DP : TOUCH_TEXT_SMALL_DP;
+@@ -452,6 +461,26 @@ static void placeFrame( Int frame, const Rect &r1080 )
+ 	place( frames[ frame ][ 1 ], r1080 );
+ }
+ 
++/// put window on an 800x600 rect, stretched as the layout loader stretched the .wnd
++static void placeClassic( GameWindow *window, const Rect &r800 )
++{
++	if( window == NULL )
++		return;
++	const Rect r = MainMenuLayout::onScreen800( r800, TheDisplay->getWidth(), TheDisplay->getHeight() );
++	Int px = 0, py = 0;
++	if( window->winGetParent() )
++		window->winGetParent()->winGetScreenPosition( &px, &py );
++	window->winSetPosition( r.left - px, r.top - py );
++	window->winSetSize( r.right - r.left, r.bottom - r.top );
++}
++
++static void placeFrameClassic( Int frame, const Rect &r800 )
++{
++	placeClassic( frames[ frame ][ 0 ], r800 );
++	placeClassic( frames[ frame ][ 1 ], r800 );
++}
++
++
+ static void showFrame( Int frame, Bool show )
+ {
+ 	for( Int i = 0; i < 2; ++i )
+@@ -459,6 +488,19 @@ static void showFrame( Int frame, Bool show )
+ 			frames[ frame ][ i ]->winHide( !show );
+ }
+ 
++/// a classic window in its slot, shown; a section's EA frame over its slots, shown
++static void showClassic( GameWindow *window, const Rect &r800 )
++{
++	placeClassic( window, r800 );
++	if( window )
++		window->winHide( FALSE );
++}
++static void showSectionClassic( Int frame, Int first, Int count, Int total )
++{
++	placeFrameClassic( frame, MainMenuLayout::classicPanelSectionFrame( first, count, total ) );
++	showFrame( frame, TRUE );
++}
++
+ /// a window and its frames all shown
+ static Bool isShown( GameWindow *window )
+ {
+@@ -668,9 +710,10 @@ namespace TouchMenu
+ 	const Real SHEET_TILE = 96.0f;			///< a list's button on its sheet at least, three to a row (two for two)
+ }
+ 
++/// the twin-thumb phone menu (rail re-flow and sheets); classic keeps EA's grid instead
+ static Bool touchMenu( void )
+ {
+-	return TouchUI_enabled();
++	return TouchUI_enabled() && !classicMenu();
+ }
+ 
+ /// a length in dp in board units
+@@ -1001,6 +1044,78 @@ static void showPicked( void )
+ 		setPicked( sides[ i ], sides[ i ] == open );
+ 	for( Int m = 0; m < MISSION_BUTTONS; ++m )
+ 		setPicked( buttonMission[ m ], railPanel == PANEL_CAMPAIGN && m == missionPicked && m < missionCount );
++	// classic has no drawn tab state, so the open campaign tab holds its pushed state itself
++	const Bool tabOpen = classicMenu() && railPanel == PANEL_CAMPAIGN && campaignTabs;
++	setPicked( buttonCampaignGenerals, tabOpen && generalsOpen );
++	setPicked( buttonCampaignZH, tabOpen && !generalsOpen );
++}
++
++/// the classic menu: EA's columns (MainMenuLayout's classic grid), every shown window in a slot.
++/// The rail's state machine is untouched; only placement differs.  The panel's sections keep
++/// their own EA frames (their buttons are those frames' children), partitioned over the column.
++static void layOutMenuClassic( void )
++{
++	for( Int i = 0; i < (Int)ARRAY_SIZE( RETIRED_WINDOWS ); ++i )
++	{
++		GameWindow *win = TheWindowManager->winGetWindowFromId( parentMainMenu, TheNameKeyGenerator->nameToKey( RETIRED_WINDOWS[ i ] ) );
++		if( win )
++			win->winHide( strcmp( RETIRED_WINDOWS[ i ], "MainMenu.wnd:Logo" ) != 0 );
++	}
++	for( Int f = 0; f < FRAME_COUNT; ++f )
++		showFrame( f, FALSE );
++	for( Int i = 0; i < (Int)ARRAY_SIZE( MENU_BUTTONS ); ++i )
++		if( *MENU_BUTTONS[ i ].window )
++			( *MENU_BUTTONS[ i ].window )->winHide( TRUE );
++	if( labelVersion )
++		labelVersion->winHide( TRUE );
++
++	const Int menuFrame = railList == RAIL_SOLO ? FRAME_SOLO : railList == RAIL_LOAD ? FRAME_LOAD : FRAME_MAIN;
++	GameWindow *list[ 8 ];
++	const Int count = railButtons( list );
++	placeFrameClassic( menuFrame, MainMenuLayout::classicMenuFrame( count ) );
++	showFrame( menuFrame, TRUE );
++	for( Int b = 0; b < count; ++b )
++		showClassic( list[ b ], MainMenuLayout::classicMenuButton( b ) );
++	showClassic( labelVersion, MainMenuLayout::classicVersionLabel( count ) );
++
++	if( railPanel == PANEL_CAMPAIGN )
++	{
++		const Int tabs = campaignTabs ? 2 : 0;
++		const Int total = tabs + missionCount + 3;
++		Int slot = 0;
++		if( tabs )
++		{
++			showSectionClassic( FRAME_TABS, slot, tabs, total );
++			showClassic( buttonCampaignGenerals, MainMenuLayout::classicPanelButton( slot++ ) );
++			showClassic( buttonCampaignZH, MainMenuLayout::classicPanelButton( slot++ ) );
++		}
++		if( missionCount > 0 )
++		{
++			showSectionClassic( FRAME_TILES, slot, missionCount, total );
++			for( Int m = 0; m < missionCount && m < MISSION_BUTTONS; ++m )
++				showClassic( buttonMission[ m ], MainMenuLayout::classicPanelButton( slot++ ) );
++		}
++		showSectionClassic( FRAME_KEYS, slot, 3, total );
++		GameWindow *keys[] = { buttonEasy, buttonMedium, buttonHard };
++		for( Int k = 0; k < 3; ++k )
++			showClassic( keys[ k ], MainMenuLayout::classicPanelButton( slot++ ) );
++	}
++	else if( railPanel == PANEL_MODS )
++	{
++		GameWindow *modes[] = { buttonModeDirectStrike, buttonModeApocalypse, buttonModeAod,
++			buttonModeKoth, buttonModeDeathmatch };
++		Int total = 0;
++		for( Int m = 0; m < (Int)ARRAY_SIZE( modes ); ++m )
++			if( modes[ m ] )
++				++total;
++		placeFrameClassic( FRAME_MODS, MainMenuLayout::classicPanelFrame( total ) );
++		showFrame( FRAME_MODS, TRUE );
++		Int slot = 0;
++		for( Int m = 0; m < (Int)ARRAY_SIZE( modes ); ++m )
++			if( modes[ m ] )
++				showClassic( modes[ m ], MainMenuLayout::classicPanelButton( slot++ ) );
++	}
++	showPicked();
+ }
+ 
+ /// every window where the rail and its panel put it, the rest hidden
+@@ -1008,6 +1123,11 @@ static void layOutMenu( void )
+ {
+ 	if( parentMainMenu == NULL )
+ 		return;
++	if( classicMenu() )
++	{
++		layOutMenuClassic();
++		return;
++	}
+ 	for( Int i = 0; i < (Int)ARRAY_SIZE( RETIRED_WINDOWS ); ++i )
+ 	{
+ 		GameWindow *win = TheWindowManager->winGetWindowFromId( parentMainMenu, TheNameKeyGenerator->nameToKey( RETIRED_WINDOWS[ i ] ) );
+@@ -1393,6 +1513,8 @@ static void drawModsHero( void );
+ /// MainMenuParent's draw: everything that is not a button, behind the buttons
+ static void drawMenu( GameWindow *, WinInstanceData * )
+ {
++	if( classicMenu() )
++		return;
+ 	using namespace MainMenuLayout;
+ 	const Rect rail1080 = railRect();
+ 	const IRegion2D rail = onScreen( rail1080 );
+@@ -2029,9 +2151,43 @@ static void drawVersion( GameWindow *window, WinInstanceData *instData )
+ 	words->draw( r.hi.x - tw, ( r.lo.y + r.hi.y - th ) / 2, UIStyle::MUTED, shadowColor() );
+ }
+ 
++/// the classic look is the .wnd's own: no draw function is replaced (no rail glass, no wordmark,
++/// no mode cards), so EA's button art and Generals font stand.  Only the words the rail's draw
++/// functions used to make are set, and picked state is held by the gadgets themselves.
++static void dressMenuClassic( void )
++{
++	GameWindow *picks[] = { buttonUSA, buttonGLA, buttonChina, buttonChallenge, buttonMods,
++		buttonCampaignGenerals, buttonCampaignZH };
++	for( Int i = 0; i < (Int)ARRAY_SIZE( picks ); ++i )
++		GadgetButtonEnableCheckLike( picks[ i ], TRUE, FALSE );
++	for( Int m = 0; m < MISSION_BUTTONS; ++m )
++	{
++		UnicodeString words;
++		words.format( TheGameText->fetch( "GUI:CampaignMission" ), m + 1 );
++		GadgetButtonSetText( buttonMission[ m ], words );
++		buttonMission[ m ]->winEnable( TRUE );
++		GadgetButtonEnableCheckLike( buttonMission[ m ], TRUE, FALSE );
++	}
++	if( buttonModeKoth )
++		GadgetButtonSetText( buttonModeKoth, TheGameText->fetch( "GUI:GameModeKoth" ) );
++	if( buttonModeDeathmatch )
++		GadgetButtonSetText( buttonModeDeathmatch, TheGameText->fetch( "GUI:GameModeDeathmatch" ) );
++	if( labelVersion && TheVersion )
++	{
++		UnicodeString version;
++		version.translate( TheVersion->getReleaseVersion() );
++		GadgetStaticTextSetText( labelVersion, version );
++	}
++}
++
+ /// each window's look, its words in capitals, and no gadget tooltip (drawTooltip draws them)
+ static void dressMenu( void )
+ {
++	if( classicMenu() )
++	{
++		dressMenuClassic();
++		return;
++	}
+ 	parentMainMenu->winSetDrawFunc( drawMenu );
+ 	if( multiplayerLocked( buttonMultiPlayer ) )
+ 		DEBUG_LOG(( "NOMULTIPLAYER: main menu Multiplayer greyed, Enter lights Single Player\n" ));
+diff --git a/GeneralsMD/Code/Tests/test_main_menu.inc b/GeneralsMD/Code/Tests/test_main_menu.inc
+index da9b5b5..14de25f 100644
+--- a/GeneralsMD/Code/Tests/test_main_menu.inc
++++ b/GeneralsMD/Code/Tests/test_main_menu.inc
+@@ -112,3 +112,59 @@ TEST( main_menu_rail_keeps_its_size_off_the_right_edge )
+ 	CHECK_EQ( length( 14.0f, 720 ), 9 );
+ 	CHECK_EQ( length( 0.4f, 720 ), 1 );
+ }
++
++TEST( main_menu_classic_grid_slots_never_overlap )
++{
++	using namespace MainMenuLayout;
++	// EA's column: six main buttons, seven with ONLINE as the third slot (Single, Multiplayer,
++	// Online, Load/Replay, Options, Credits, Exit), Load's three; frames as MainMenu.wnd authors
++	mainMenuCheckRect( classicMenuButton( 0 ), 540, 116, 748, 152 );
++	mainMenuCheckRect( classicMenuButton( 2 ), 540, 196, 748, 232 );
++	mainMenuCheckRect( classicMenuFrame( 6 ), 532, 108, 756, 360 );
++	mainMenuCheckRect( classicMenuFrame( 7 ), 532, 108, 756, 400 );
++	mainMenuCheckRect( classicMenuFrame( 3 ), 532, 108, 756, 240 );
++	mainMenuCheckRect( classicVersionLabel( 7 ), 540, 404, 748, 424 );
++	for( Int b = 0; b < 7; ++b )
++	{
++		CHECK( classicMenuButton( b ).bottom <= classicMenuFrame( 7 ).bottom );
++		if( b > 0 )
++			CHECK( classicMenuButton( b ).top >= classicMenuButton( b - 1 ).bottom );
++	}
++	// the panel column stands clear of the menu column; a full campaign (two tabs, seven
++	// missions, three difficulty keys) fits the 800x600 board
++	CHECK( classicPanelFrame( 12 ).right < classicMenuFrame( 7 ).left );
++	mainMenuCheckRect( classicPanelButton( 0 ), 292, 84, 500, 120 );
++	mainMenuCheckRect( classicPanelButton( 11 ), 292, 524, 500, 560 );
++	mainMenuCheckRect( classicPanelFrame( 12 ), 284, 76, 508, 568 );
++	CHECK( classicPanelFrame( 12 ).bottom <= CLASSIC_HEIGHT );
++	for( Int b = 1; b < 12; ++b )
++		CHECK( classicPanelButton( b ).top >= classicPanelButton( b - 1 ).bottom );
++	// the three section frames partition the panel frame: contiguous, no overlap, no gap
++	const Rect tabs = classicPanelSectionFrame( 0, 2, 12 );
++	const Rect missions = classicPanelSectionFrame( 2, 7, 12 );
++	const Rect keys = classicPanelSectionFrame( 9, 3, 12 );
++	CHECK_EQ( tabs.top, classicPanelFrame( 12 ).top );
++	CHECK_EQ( tabs.bottom, missions.top );
++	CHECK_EQ( missions.bottom, keys.top );
++	CHECK_EQ( keys.bottom, classicPanelFrame( 12 ).bottom );
++	// Mods' five modes are five panel slots under one frame
++	mainMenuCheckRect( classicPanelFrame( 5 ), 284, 76, 508, 288 );
++}
++
++TEST( main_menu_classic_grid_stretches_like_the_loader )
++{
++	using namespace MainMenuLayout;
++	// identity at the authored size
++	mainMenuCheckRect( onScreen800( classicMenuFrame( 7 ), 800, 600 ), 532, 108, 756, 400 );
++	// 1640x720 (the Redmi 14C): x by 2.05, y by 1.2, truncated as parseScreenRect truncates, so
++	// placed windows agree with loader-placed ones (the Logo at 504,16-791,110 -> 1033,19-1621,132)
++	mainMenuCheckRect( onScreen800( classicMenuButton( 0 ), 1640, 720 ), 1107, 139, 1533, 182 );
++	mainMenuCheckRect( onScreen800( classicMenuFrame( 7 ), 1640, 720 ), 1090, 129, 1549, 480 );
++	mainMenuCheckRect( onScreen800( classicPanelFrame( 12 ), 1640, 720 ), 582, 91, 1041, 681 );
++	mainMenuCheckRect( onScreen800( rect( 504, 16, 791, 110 ), 1640, 720 ), 1033, 19, 1621, 132 );
++	CHECK( onScreen800( classicPanelFrame( 12 ), 1640, 720 ).bottom <= 720 );
++	// narrower boards still hold both columns on screen
++	CHECK( onScreen800( classicMenuFrame( 7 ), 1280, 720 ).right <= 1280 );
++	CHECK( onScreen800( classicMenuFrame( 7 ), 1024, 768 ).right <= 1024 );
++	CHECK( onScreen800( classicPanelFrame( 12 ), 1024, 768 ).bottom <= 768 );
++}
+-- 
+2.43.0
+

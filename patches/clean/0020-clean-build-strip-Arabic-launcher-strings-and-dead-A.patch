@@ -1,0 +1,57 @@
+From ddd1350db1ad4d6dc8a490ba7ce19940042fb4a7 Mon Sep 17 00:00:00 2001
+From: Louay0khaled <louay.o.khaled@gmail.com>
+Date: Sat, 12 Dec 2026 15:28:11 +0000
+Subject: [PATCH 20/27] clean build: strip Arabic launcher strings and dead
+ ArmyDrawer Arabic table
+
+---
+ .../Android/app/src/main/res/values-ar/zh_strings.xml  |  8 --------
+ .../Source/GameClient/GUI/GUICallbacks/ArmyDrawer.cpp  | 10 +---------
+ 2 files changed, 1 insertion(+), 17 deletions(-)
+ delete mode 100644 GeneralsMD/Android/app/src/main/res/values-ar/zh_strings.xml
+
+diff --git a/GeneralsMD/Android/app/src/main/res/values-ar/zh_strings.xml b/GeneralsMD/Android/app/src/main/res/values-ar/zh_strings.xml
+deleted file mode 100644
+index e35a354..0000000
+--- a/GeneralsMD/Android/app/src/main/res/values-ar/zh_strings.xml
++++ /dev/null
+@@ -1,8 +0,0 @@
+-<?xml version="1.0" encoding="utf-8"?>
+-<resources>
+-    <string name="zh_logs_title">إرسال السجلات</string>
+-    <string name="zh_logs_body">سجلات اللعبة في ملف واحد للمشاركة</string>
+-    <string name="zh_logs_send">إرسال</string>
+-    <string name="zh_logs_none">لا سجلات بعد: العب مرة ثم أرسلها</string>
+-    <string name="zh_data_bundled">جارٍ تجهيز بيانات اللعبة من هذه الحزمة</string>
+-</resources>
+diff --git a/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/GUICallbacks/ArmyDrawer.cpp b/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/GUICallbacks/ArmyDrawer.cpp
+index 4ab9ad4..2de64dc 100644
+--- a/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/GUICallbacks/ArmyDrawer.cpp
++++ b/GeneralsMD/Code/GameEngine/Source/GameClient/GUI/GUICallbacks/ArmyDrawer.cpp
+@@ -140,9 +140,7 @@ static void selectArmy(Int which)
+ 	}
+ }
+ 
+-// The text language's own labels where its strings carry them (the Arabic
+-// build's do), else the short names in that language where this file knows
+-// them, else English.
++// The text language's own labels where its strings carry them, else English.
+ static UnicodeString armyButtonLabel(Int index)
+ {
+ 	static const char *const kLabelKeys[ARMY_DRAWER_BUTTON_COUNT] = {
+@@ -157,12 +155,6 @@ static UnicodeString armyButtonLabel(Int index)
+ 	}
+ 	static const WideChar *const kEnglish[ARMY_DRAWER_BUTTON_COUNT] = {
+ 		u"Screen", u"Map", u"Planes", u"Helis", u"Ground", u"Hero", u"Camera" };
+-	static const WideChar *const kArabic[ARMY_DRAWER_BUTTON_COUNT] = {
+-		u"الشاشة", u"الخريطة", u"طائرات", u"مروحيات", u"برية", u"البطل", u"الكاميرا" };
+-	// an Arabic install's CSF is not one of TextLanguageType's overlays yet;
+-	// its words arrive through GameText keys above.  The table stands for
+-	// the day the language joins the enum.
+-	(void)kArabic;
+ 	return UnicodeString(kEnglish[index]);
+ }
+ 
+-- 
+2.43.0
+

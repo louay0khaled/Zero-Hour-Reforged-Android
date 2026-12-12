@@ -1,0 +1,721 @@
+From 073d71c8d7f8158944c396bbcc1de1e69dd2d351 Mon Sep 17 00:00:00 2001
+From: louay0khaled <louay0khaled@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 18:59:36 +0000
+Subject: [PATCH 09/27] merge step 1g: bundled overlay extraction so first run
+ needs no channel
+
+---
+ .../zerohourreforged/BundledData.java         | 286 ++++++++++++++++++
+ .../zerohourreforged/GameData.java            |   3 +-
+ .../zerohourreforged/LauncherActivity.java    | 232 ++++++++++----
+ .../app/src/main/res/values-ar/zh_strings.xml |   1 +
+ .../app/src/main/res/values/zh_strings.xml    |   1 +
+ build-android.sh                              |  28 +-
+ 6 files changed, 493 insertions(+), 58 deletions(-)
+ create mode 100644 GeneralsMD/Android/app/src/main/java/io/github/olcayseygan/zerohourreforged/BundledData.java
+
+diff --git a/GeneralsMD/Android/app/src/main/java/io/github/olcayseygan/zerohourreforged/BundledData.java b/GeneralsMD/Android/app/src/main/java/io/github/olcayseygan/zerohourreforged/BundledData.java
+new file mode 100644
+index 0000000..49777e4
+--- /dev/null
++++ b/GeneralsMD/Android/app/src/main/java/io/github/olcayseygan/zerohourreforged/BundledData.java
+@@ -0,0 +1,286 @@
++package io.github.olcayseygan.zerohourreforged;
++
++import android.content.Context;
++
++import org.json.JSONArray;
++import org.json.JSONException;
++import org.json.JSONObject;
++
++import java.io.File;
++import java.io.FileInputStream;
++import java.io.FileOutputStream;
++import java.io.IOException;
++import java.io.InputStream;
++import java.io.OutputStream;
++import java.nio.charset.StandardCharsets;
++import java.security.MessageDigest;
++import java.security.NoSuchAlgorithmException;
++import java.util.ArrayList;
++import java.util.HashSet;
++import java.util.LinkedHashMap;
++import java.util.List;
++import java.util.Locale;
++import java.util.Map;
++import java.util.Set;
++import java.util.function.BooleanSupplier;
++import java.util.zip.ZipEntry;
++import java.util.zip.ZipInputStream;
++
++/**
++ * The fork's own data as the APK itself carries it: assets/overlay.zip, the very files build-android.sh
++ * staged for assets/overlay.txt. The channel's address and key live in the release launcher's checkout, so
++ * a build made without them (GameData can never fetch) takes the overlay from the package on the first
++ * start instead of asking for the internet. The channel stays preferred whenever it lists this version;
++ * LauncherActivity falls back to this only when the channel cannot serve. Same rules as GameData: a file
++ * whose sha256 already matches stays, one that does not is written to <path>.part and replaces the old one
++ * only once its sha256 matches, and a file under overlay/ the APK's list does not name is deleted (a stale
++ * loose INI changes the multiplayer INI CRC). The sha256 cache is GameData's overlay-state.json, same
++ * format, so the two keep each other's starts hash-free.
++ */
++final class BundledData implements Runnable {
++    interface Listener {
++        void onProgress(BundledData data);
++
++        /** failed is the file that would not come out of the package, or null when every file is in. */
++        void onFinished(BundledData data, String failed);
++    }
++
++    static final String ZIP_ASSET = "overlay.zip";
++    private static final String STATE_FILE = "overlay-state.json";
++    private static final String PART = ".part";
++    private static final long PROGRESS_EVERY_MS = 100;
++
++    final File overlay;
++    private final Context context;
++    private final File stateFile;
++    private final Map<String, String> wanted;
++    private final Listener listener;
++    private final List<String> todo = new ArrayList<>();
++    private JSONObject state = new JSONObject();
++
++    volatile long totalBytes, doneBytes;
++    volatile int fileCount, filesDone;
++    volatile double bytesPerSecond;
++    volatile String current = "";
++    volatile boolean cancelled;
++
++    private BundledData(Context context, File root, Map<String, String> wanted, Listener listener) {
++        this.context = context;
++        this.overlay = new File(root, GameData.FOLDER);
++        this.stateFile = new File(context.getFilesDir(), STATE_FILE);
++        this.wanted = wanted;
++        this.listener = listener;
++    }
++
++    /** Whether this APK carries the overlay itself. */
++    static boolean available(Context context) {
++        try (InputStream in = context.getAssets().open(ZIP_ASSET)) {
++            return in.read() >= 0;
++        } catch (IOException e) {
++            return false;
++        }
++    }
++
++    static BundledData create(Context context, File root, Map<String, String> wanted, Listener listener) {
++        return new BundledData(context, root, wanted, listener);
++    }
++
++    /**
++     * Works out what is missing or changed and removes what the APK does not name. Off the UI thread.
++     * Returns the files to extract, 0 when every file is already in, or -1 when the package cannot serve
++     * (a named file absent from the zip, or the zip unreadable): then nothing is extracted.
++     */
++    int plan() {
++        JSONObject known = loadState();
++        Set<String> fetching = new HashSet<>();
++        try {
++            for (Map.Entry<String, String> entry : wanted.entrySet()) {
++                File local = new File(overlay, entry.getKey());
++                if (local.isFile() && entry.getValue().equals(knownSha(local, entry.getKey(), known)))
++                    continue;
++                todo.add(entry.getKey());
++                fetching.add(entry.getKey() + PART);
++            }
++        } catch (IOException e) {
++            return -1;
++        }
++        fileCount = todo.size();
++        GameData.removeStale(overlay, "", wanted.keySet(), fetching);
++        if (todo.isEmpty()) {
++            saveState();
++            return 0;
++        }
++        // Sizes and presence from the zip's own headers, so progress is exact and a package that lacks a
++        // named file fails before anything is written.
++        try (ZipInputStream zip = new ZipInputStream(context.getAssets().open(ZIP_ASSET))) {
++            Set<String> need = new HashSet<>(todo);
++            for (ZipEntry entry; (entry = zip.getNextEntry()) != null;)
++                if (need.remove(entry.getName().replace('\\', '/')))
++                    totalBytes += Math.max(0, entry.getSize());
++            if (!need.isEmpty())
++                return -1;
++        } catch (IOException e) {
++            return -1;
++        }
++        return fileCount;
++    }
++
++    @Override
++    public void run() {
++        long started = System.nanoTime();
++        long[] lastProgress = {0};
++        Extractor extractor = new Extractor();
++        String failed;
++        try (InputStream in = context.getAssets().open(ZIP_ASSET)) {
++            failed = extractor.run(in, overlay, wanted, new HashSet<>(todo), () -> cancelled, () -> {
++                doneBytes = extractor.doneBytes;
++                filesDone = extractor.filesDone;
++                current = extractor.current;
++                bytesPerSecond = extractor.doneBytes / Math.max(1e-3, (System.nanoTime() - started) / 1e9);
++                long now = System.nanoTime();
++                if (now - lastProgress[0] > PROGRESS_EVERY_MS * 1000000) {
++                    lastProgress[0] = now;
++                    listener.onProgress(this);
++                }
++            });
++        } catch (IOException e) {
++            failed = todo.isEmpty() ? null : todo.get(Math.min(filesDone, todo.size() - 1));
++        }
++        doneBytes = extractor.doneBytes;
++        filesDone = extractor.filesDone;
++        for (Map.Entry<String, String> done : extractor.extracted.entrySet())
++            remember(new File(overlay, done.getKey()), done.getKey(), done.getValue(), state);
++        saveState();
++        listener.onFinished(this, cancelled ? null : failed);
++    }
++
++    /** Again from where this one stopped: a fresh plan keeps what is already in (the sha256 cache). */
++    BundledData again() {
++        return new BundledData(context, overlay.getParentFile(), wanted, listener);
++    }
++
++    // ---------------------------------------------------------------------------------- extraction
++
++    /**
++     * The extraction itself, free of Android so a host test can drive it. Streams the zip once: an entry
++     * the list does not name is skipped, a named entry that is not needed (already in, sha256 matching) is
++     * skipped, a needed entry is written to <path>.part while hashing and replaces the old file only once
++     * its sha256 matches. An entry that would land outside the overlay folder is rejected. Returns the
++     * file that failed, or null when every needed file is in; on cancellation returns the file in hand
++     * (the caller tells a cancel from a failure by its own flag, as GameData does).
++     */
++    static final class Extractor {
++        long doneBytes;
++        int filesDone;
++        String current = "";
++        /** path to sha256 of every file this run put in place, for the caller's state cache. */
++        final Map<String, String> extracted = new LinkedHashMap<>();
++
++        String run(InputStream zipIn, File overlayDir, Map<String, String> wanted, Set<String> need,
++                   BooleanSupplier cancelled, Runnable onProgress) throws IOException {
++            String base = overlayDir.getCanonicalPath();
++            Set<String> remaining = new HashSet<>(need);
++            long completed = 0;
++            try (ZipInputStream zip = new ZipInputStream(zipIn)) {
++                for (ZipEntry entry; (entry = zip.getNextEntry()) != null;) {
++                    if (cancelled.getAsBoolean())
++                        return current;
++                    String name = entry.getName().replace('\\', '/');
++                    if (entry.isDirectory() || !remaining.contains(name))
++                        continue;
++                    File target = new File(overlayDir, name);
++                    if (!target.getCanonicalPath().startsWith(base + File.separator))
++                        return name; // would land outside overlay/: rejected, nothing written
++                    current = name;
++                    File part = new File(target.getPath() + PART);
++                    File parent = target.getParentFile();
++                    if (parent != null)
++                        parent.mkdirs();
++                    MessageDigest sha;
++                    try {
++                        sha = MessageDigest.getInstance("SHA-256");
++                    } catch (NoSuchAlgorithmException e) {
++                        throw new IOException(e);
++                    }
++                    long have = 0;
++                    try (OutputStream out = new FileOutputStream(part)) {
++                        byte[] buffer = new byte[1 << 16];
++                        for (int n; (n = zip.read(buffer)) > 0;) {
++                            if (cancelled.getAsBoolean())
++                                return name;
++                            out.write(buffer, 0, n);
++                            sha.update(buffer, 0, n);
++                            have += n;
++                            doneBytes = completed + have;
++                            if (onProgress != null)
++                                onProgress.run();
++                        }
++                    }
++                    if (!wanted.get(name).equals(hex(sha.digest()))) {
++                        part.delete(); // whole and wrong: the package does not carry the named bytes
++                        return name;
++                    }
++                    target.delete();
++                    if (!part.renameTo(target))
++                        return name;
++                    extracted.put(name, wanted.get(name));
++                    remaining.remove(name);
++                    completed += have;
++                    doneBytes = completed;
++                    filesDone++;
++                    if (onProgress != null)
++                        onProgress.run();
++                }
++            }
++            return remaining.isEmpty() ? null : remaining.iterator().next();
++        }
++
++        private static String hex(byte[] bytes) {
++            StringBuilder out = new StringBuilder(bytes.length * 2);
++            for (byte b : bytes)
++                out.append(String.format(Locale.ROOT, "%02x", b));
++            return out.toString();
++        }
++    }
++
++    // ---------------------------------------------------------------------------------- state and hashing
++
++    /** GameData's cache rule: the remembered sha256 while size and modification time are unchanged. */
++    private String knownSha(File file, String path, JSONObject known) throws IOException {
++        JSONArray k = known.optJSONArray(path);
++        if (k != null && k.optLong(0) == file.length() && k.optLong(1) == file.lastModified())
++            return remember(file, path, k.optString(2), state);
++        return remember(file, path, GameData.sha256(file), state);
++    }
++
++    private static String remember(File file, String path, String sha, JSONObject into) {
++        try {
++            into.put(path, new JSONArray().put(file.length()).put(file.lastModified()).put(sha));
++        } catch (JSONException e) {
++            // only a cache
++        }
++        return sha;
++    }
++
++    private JSONObject loadState() {
++        try (InputStream in = new FileInputStream(stateFile)) {
++            byte[] bytes = new byte[(int) stateFile.length()];
++            int got = 0;
++            for (int n; got < bytes.length && (n = in.read(bytes, got, bytes.length - got)) > 0;)
++                got += n;
++            return new JSONObject(new String(bytes, 0, got, StandardCharsets.UTF_8));
++        } catch (IOException | JSONException e) {
++            return new JSONObject();
++        }
++    }
++
++    private void saveState() {
++        File temp = new File(stateFile.getPath() + ".new");
++        try (OutputStream out = new FileOutputStream(temp)) {
++            out.write(state.toString().getBytes(StandardCharsets.UTF_8));
++        } catch (IOException e) {
++            return;
++        }
++        temp.renameTo(stateFile);
++    }
++}
+diff --git a/GeneralsMD/Android/app/src/main/java/io/github/olcayseygan/zerohourreforged/GameData.java b/GeneralsMD/Android/app/src/main/java/io/github/olcayseygan/zerohourreforged/GameData.java
+index 6d0c4e7..57884e2 100644
+--- a/GeneralsMD/Android/app/src/main/java/io/github/olcayseygan/zerohourreforged/GameData.java
++++ b/GeneralsMD/Android/app/src/main/java/io/github/olcayseygan/zerohourreforged/GameData.java
+@@ -300,7 +300,8 @@ final class GameData implements Runnable {
+         temp.renameTo(stateFile);
+     }
+ 
+-    private static void removeStale(File dir, String prefix, Set<String> keep, Set<String> fetching) {
++    /** Deletes every file under dir the list does not name (fetching names the .part files in flight). */
++    static void removeStale(File dir, String prefix, Set<String> keep, Set<String> fetching) {
+         File[] entries = dir.listFiles();
+         if (entries == null)
+             return;
+diff --git a/GeneralsMD/Android/app/src/main/java/io/github/olcayseygan/zerohourreforged/LauncherActivity.java b/GeneralsMD/Android/app/src/main/java/io/github/olcayseygan/zerohourreforged/LauncherActivity.java
+index 7bee62c..4c0fe6d 100644
+--- a/GeneralsMD/Android/app/src/main/java/io/github/olcayseygan/zerohourreforged/LauncherActivity.java
++++ b/GeneralsMD/Android/app/src/main/java/io/github/olcayseygan/zerohourreforged/LauncherActivity.java
+@@ -51,7 +51,7 @@ import org.libsdl.app.R;
+  * beside it when there is one (never forced), ONLINE on a picked game server; offline only PLAY. Laid out in the touch unit of ANDROID-TOUCH-MENUS.md: title top left, the main key bottom
+  * right, the secondary one bottom left.
+  */
+-public class LauncherActivity extends Activity implements Transfer.Listener, GameData.Listener, QrScanner.Listener {
++public class LauncherActivity extends Activity implements Transfer.Listener, GameData.Listener, BundledData.Listener, QrScanner.Listener {
+     static final String ACTION_INSTALL_STATUS = "io.github.olcayseygan.zerohourreforged.INSTALL_STATUS";
+     private static final int PICK_FOLDER = 1, CAMERA = 2, NOTIFICATIONS = 3;
+     static final String USER_DATA ="Command and Conquer Generals Zero Hour Data";
+@@ -1232,12 +1232,16 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
+     // ---------------------------------------------------------------------------------- game data
+ 
+     private GameData data;
++    private BundledData bundled;
++    private boolean bundledTried;
+     private TextView filesState;
+     private Look.Meter filesBar;
+ 
+     /**
+-     * 4. The fork's own data in step with this APK's version on the channel (GameData). No list, or no entry for
+-     * this version, plays with the data that is here; with none here it asks for the connection once.
++     * 4. The fork's own data in step with this APK's version on the channel (GameData). The channel is
++     * preferred whenever it lists this version; when it cannot serve (no list, no entry, a failed plan or
++     * fetch), the overlay the APK itself carries (BundledData) steps in. Only when neither can serve does
++     * it play with the data that is here, or ask for the connection once.
+      */
+     private void syncData() {
+         final Map<String, String> paths = GameData.paths(this);
+@@ -1247,7 +1251,7 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
+         }
+         final GameData d = GameData.forVersion(this, root, list, installedVersion, this);
+         if (d == null) {
+-            dataOffline();
++            bundledOrOffline(paths);
+             return;
+         }
+         data = d;
+@@ -1266,13 +1270,56 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
+                 if (n == 0)
+                     home();
+                 else if (n < 0)
+-                    dataOffline();
++                    bundledOrOffline(paths);
+                 else
+                     startData(d);
+             });
+         }, "zh-data-plan").start();
+     }
+ 
++    /** The package's own overlay (BundledData) when this APK carries one; else the offline question. */
++    private void bundledOrOffline(final Map<String, String> paths) {
++        if (paths == null || !BundledData.available(this)) {
++            dataOffline();
++            return;
++        }
++        final BundledData b = BundledData.create(this, root, paths, this);
++        bundled = b;
++        showSplash(getString(R.string.zh_data_checking), null);
++        planBundled(b);
++    }
++
++    private void planBundled(final BundledData b) {
++        new Thread(() -> {
++            int count;
++            try {
++                count = b.plan();
++            } catch (Exception e) {
++                count = -1;
++            }
++            final int n = count;
++            runOnUiThread(() -> {
++                if (b != bundled)
++                    return;
++                if (n == 0)
++                    home();
++                else if (n < 0)
++                    dataOffline();
++                else
++                    startBundled(b);
++            });
++        }, "zh-data-plan").start();
++    }
++
++    private void startBundled(BundledData b) {
++        bundled = b;
++        bundledTried = true;
++        failed = false;
++        showBundled(b);
++        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
++        new Thread(b, "zh-data").start();
++    }
++
+     private void dataOffline() {
+         if (GameData.present(root)) {
+             home();
+@@ -1296,8 +1343,50 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
+         new Thread(d, "zh-data").start();
+     }
+ 
+-    /** The transfer screen's layout: the hero square, the state, the percentage and speed, the bar, the files count. */
+     private void showData(final GameData d) {
++        showDataScreen(getString(R.string.zh_data_fetching, d.version),
++            () -> {
++                if (failed)
++                    home();
++                else
++                    d.cancelled = true;
++            },
++            () -> {
++                if (!failed) {
++                    home();
++                    return;
++                }
++                try {
++                    startData(data.again(this, root));
++                } catch (org.json.JSONException e) {
++                    home();
++                }
++            });
++        paintData(d);
++    }
++
++    private void showBundled(final BundledData b) {
++        showDataScreen(getString(R.string.zh_data_bundled),
++            () -> {
++                if (failed)
++                    home();
++                else
++                    b.cancelled = true;
++            },
++            () -> {
++                if (!failed) {
++                    home();
++                    return;
++                }
++                BundledData again = bundled.again();
++                bundled = again;
++                planBundled(again);
++            });
++        paintBundled(b);
++    }
++
++    /** The transfer screen's layout: the hero square, the state, the percentage and speed, the bar, the files count. */
++    private void showDataScreen(String statusText, Runnable onCancel, Runnable onPlay) {
+         newPanel(getString(R.string.zh_data_title), null);
+         LinearLayout body = new LinearLayout(this);
+         body.setOrientation(LinearLayout.HORIZONTAL);
+@@ -1312,7 +1401,7 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
+         sideParams.leftMargin = look.px(34);
+         body.addView(side, sideParams);
+ 
+-        status = look.text(this, getString(R.string.zh_data_fetching, d.version), 20, Look.SOFT, false);
++        status = look.text(this, statusText, 20, Look.SOFT, false);
+         side.addView(status, row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 0));
+         LinearLayout figure = new LinearLayout(this);
+         figure.setGravity(Gravity.BOTTOM);
+@@ -1336,44 +1425,36 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
+         side.addView(under, row(ViewGroup.LayoutParams.MATCH_PARENT, -1, 8));
+         filesState = gameRow(side, getString(R.string.zh_data_files), 16);
+         filesBar = lastBar;
+-        paintData(d);
+ 
+         LinearLayout foot = foot();
+         hint = look.text(this, "", Look.BODY, Look.MUTED, false);
+         foot.addView(hint, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+         // Cancel keeps every file already in and plays with what is here; after a failure it reads PLAY ANYWAY.
+-        cancelKey = addKey(foot, getString(R.string.zh_cancel), false, false, () -> {
+-            if (failed)
+-                home();
+-            else
+-                d.cancelled = true;
+-        });
+-        playKey = addKey(foot, getString(R.string.zh_play), false, false, () -> {
+-            if (!failed) {
+-                home();
+-                return;
+-            }
+-            try {
+-                startData(data.again(this, root));
+-            } catch (org.json.JSONException e) {
+-                home();
+-            }
+-        });
++        cancelKey = addKey(foot, getString(R.string.zh_cancel), false, false, onCancel);
++        playKey = addKey(foot, getString(R.string.zh_play), false, false, onPlay);
+         playKey.setEnabled(false);
+         panel.addView(foot, row(ViewGroup.LayoutParams.MATCH_PARENT, Look.PRIMARY_KEY, 12));
+     }
+ 
+     private void paintData(GameData d) {
+-        long all = Math.max(1, d.totalBytes);
+-        float fraction = d.doneBytes / (float) all;
+-        percent.setText(String.format(java.util.Locale.getDefault(), "%d%%", (int) (100 * d.doneBytes / all)));
++        paintSync(d.doneBytes, d.totalBytes, d.bytesPerSecond, d.current, d.filesDone, d.fileCount);
++    }
++
++    private void paintBundled(BundledData b) {
++        paintSync(b.doneBytes, b.totalBytes, b.bytesPerSecond, b.current, b.filesDone, b.fileCount);
++    }
++
++    private void paintSync(long doneBytes, long totalBytes, double bytesPerSecond, String current, int filesDone, int fileCount) {
++        long all = Math.max(1, totalBytes);
++        float fraction = doneBytes / (float) all;
++        percent.setText(String.format(java.util.Locale.getDefault(), "%d%%", (int) (100 * doneBytes / all)));
+         overall.set(fraction);
+         hero.set(fraction, false, failed);
+-        total.setText(getString(R.string.zh_total, Transfer.size(d.doneBytes), Transfer.size(d.totalBytes)));
+-        now.setText(d.doneBytes < d.totalBytes ? d.current : "");
+-        paintSpeed(d.bytesPerSecond, d.totalBytes - d.doneBytes);
+-        filesBar.set(d.fileCount > 0 ? d.filesDone / (float) d.fileCount : 0);
+-        filesState.setText(getString(R.string.zh_count, d.filesDone, d.fileCount));
++        total.setText(getString(R.string.zh_total, Transfer.size(doneBytes), Transfer.size(totalBytes)));
++        now.setText(doneBytes < totalBytes ? current : "");
++        paintSpeed(bytesPerSecond, totalBytes - doneBytes);
++        filesBar.set(fileCount > 0 ? filesDone / (float) fileCount : 0);
++        filesState.setText(getString(R.string.zh_count, filesDone, fileCount));
+     }
+ 
+     @Override
+@@ -1384,6 +1465,14 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
+         });
+     }
+ 
++    @Override
++    public void onProgress(final BundledData b) {
++        runOnUiThread(() -> {
++            if (b == bundled && filesState != null)
++                paintBundled(b);
++        });
++    }
++
+     @Override
+     public void onFinished(final GameData d, final String failedFile) {
+         runOnUiThread(() -> {
+@@ -1396,30 +1485,63 @@ public class LauncherActivity extends Activity implements Transfer.Listener, Gam
+             }
+             paintData(d);
+             if (failedFile != null) {
+-                failed = true;
+-                hero.set(d.doneBytes / (float) Math.max(1, d.totalBytes), false, true);
+-                status.setText(getString(R.string.zh_data_failed, new File(failedFile).getName()));
+-                status.setTextColor(Look.WHITE);
+-                status.setSingleLine(false);
+-                status.setMaxLines(2);
+-                speed.setText("");
+-                cancelKey.setLabel(getString(R.string.zh_play_anyway));
+-                playKey.setLabel(getString(R.string.zh_retry));
+-                playKey.setPrimary(true);
+-                playKey.setEnabled(true);
++                // The channel could not serve: the package's own overlay gets its turn before the
++                // failure screen (and its PLAY ANYWAY) is shown.
++                if (!bundledTried && BundledData.available(this)) {
++                    bundledOrOffline(GameData.paths(this));
++                    return;
++                }
++                syncFailed(failedFile, d.doneBytes, d.totalBytes);
+                 return;
+             }
+-            hero.set(1, true, false);
+-            status.setText(R.string.zh_data_done);
+-            status.setTextColor(Look.ACTIVE);
+-            overall.setFill(Look.ACTIVE);
+-            filesState.setTextColor(Look.ACTIVE);
+-            filesBar.setFill(Look.ACTIVE);
+-            speed.setText("");
+-            now.setText("");
+-            cancelKey.setVisibility(View.GONE);
+-            playKey.setPrimary(true);
+-            playKey.setEnabled(true);
++            syncDone();
+         });
+     }
++
++    @Override
++    public void onFinished(final BundledData b, final String failedFile) {
++        runOnUiThread(() -> {
++            if (b != bundled || playKey == null)
++                return;
++            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
++            if (b.cancelled) {
++                home();
++                return;
++            }
++            paintBundled(b);
++            if (failedFile != null) {
++                syncFailed(failedFile, b.doneBytes, b.totalBytes);
++                return;
++            }
++            syncDone();
++        });
++    }
++
++    private void syncFailed(String failedFile, long doneBytes, long totalBytes) {
++        failed = true;
++        hero.set(doneBytes / (float) Math.max(1, totalBytes), false, true);
++        status.setText(getString(R.string.zh_data_failed, new File(failedFile).getName()));
++        status.setTextColor(Look.WHITE);
++        status.setSingleLine(false);
++        status.setMaxLines(2);
++        speed.setText("");
++        cancelKey.setLabel(getString(R.string.zh_play_anyway));
++        playKey.setLabel(getString(R.string.zh_retry));
++        playKey.setPrimary(true);
++        playKey.setEnabled(true);
++    }
++
++    private void syncDone() {
++        hero.set(1, true, false);
++        status.setText(R.string.zh_data_done);
++        status.setTextColor(Look.ACTIVE);
++        overall.setFill(Look.ACTIVE);
++        filesState.setTextColor(Look.ACTIVE);
++        filesBar.setFill(Look.ACTIVE);
++        speed.setText("");
++        now.setText("");
++        cancelKey.setVisibility(View.GONE);
++        playKey.setPrimary(true);
++        playKey.setEnabled(true);
++    }
+ }
+diff --git a/GeneralsMD/Android/app/src/main/res/values-ar/zh_strings.xml b/GeneralsMD/Android/app/src/main/res/values-ar/zh_strings.xml
+index dc5a51a..e35a354 100644
+--- a/GeneralsMD/Android/app/src/main/res/values-ar/zh_strings.xml
++++ b/GeneralsMD/Android/app/src/main/res/values-ar/zh_strings.xml
+@@ -4,4 +4,5 @@
+     <string name="zh_logs_body">سجلات اللعبة في ملف واحد للمشاركة</string>
+     <string name="zh_logs_send">إرسال</string>
+     <string name="zh_logs_none">لا سجلات بعد: العب مرة ثم أرسلها</string>
++    <string name="zh_data_bundled">جارٍ تجهيز بيانات اللعبة من هذه الحزمة</string>
+ </resources>
+diff --git a/GeneralsMD/Android/app/src/main/res/values/zh_strings.xml b/GeneralsMD/Android/app/src/main/res/values/zh_strings.xml
+index 899bbd9..7a1441b 100644
+--- a/GeneralsMD/Android/app/src/main/res/values/zh_strings.xml
++++ b/GeneralsMD/Android/app/src/main/res/values/zh_strings.xml
+@@ -68,6 +68,7 @@
+     <string name="zh_data_title">GAME DATA</string>
+     <string name="zh_data_checking">Checking the game data</string>
+     <string name="zh_data_fetching">Downloading the data of %1$s</string>
++    <string name="zh_data_bundled">Preparing the game data from this package</string>
+     <string name="zh_data_done">The game data is up to date</string>
+     <string name="zh_data_needs_net">The first start needs the internet once, to fetch the game data</string>
+     <string name="zh_data_failed">%1$s did not come. What is here is kept</string>
+diff --git a/build-android.sh b/build-android.sh
+index ca08824..666e7d7 100644
+--- a/build-android.sh
++++ b/build-android.sh
+@@ -185,13 +185,36 @@ rm -rf "$project/app/jni" "$project/app/build.gradle" "$project/app/src/main/And
+ cp -R "$ROOT/GeneralsMD/Android/app/." "$project/app/"
+ # The overlay's files as "<sha256>  <path>", which the app keeps in step with the channel (GameData.java): it
+ # fetches a file only when the signed list carries these very bytes, so a development build never takes a
+-# release's older copy. The files themselves are not in the APK: they come from the channel, or by hand
+-# from $BUILD/overlay. Git Bash's sha256sum marks binary mode as "<sha256> *<path>"; the sed puts the two spaces back.
++# release's older copy. The files themselves also ride in the APK as overlay.zip (BundledData.java): a build
++# without the channel's address and key (they live in the release launcher's checkout) cannot fetch, so its
++# first start extracts the package's own copy instead of asking for the internet. Git Bash's sha256sum marks
++# binary mode as "<sha256> *<path>"; the sed puts the two spaces back.
+ if command -v sha256sum >/dev/null 2>&1; then sha256=(sha256sum); else sha256=(shasum -a 256); fi
+ mkdir -p "$project/app/src/main/assets"
+ ( cd "$BUILD/overlay" && find . -type f | sed 's|^\./||' | LC_ALL=C sort | tr '\n' '\0' | xargs -0 "${sha256[@]}" ) \
+   | sed 's| \*|  |' > "$project/app/src/main/assets/overlay.txt"
+ [ -s "$project/app/src/main/assets/overlay.txt" ] || fail "the staged overlay is empty."
++# The same overlay as one zip, entries exactly the overlay.txt paths (forward slashes), so the app can
++# extract it against that list. zip -@ takes the names from the same find the list came from.
++if command -v zip >/dev/null 2>&1; then
++  ( cd "$BUILD/overlay" && find . -type f | sed 's|^\./||' | LC_ALL=C sort | zip -q -X "$project/app/src/main/assets/overlay.zip" -@ ) \
++    || fail "zipping the bundled overlay failed."
++elif command -v python3 >/dev/null 2>&1; then
++  python3 - "$BUILD/overlay" "$project/app/src/main/assets/overlay.zip" <<'PYEOF' || fail "zipping the bundled overlay failed."
++import os, sys, zipfile
++src, out = sys.argv[1], sys.argv[2]
++names = []
++for base, dirs, files in os.walk(src):
++    for name in files:
++        names.append(os.path.relpath(os.path.join(base, name), src).replace(os.sep, "/"))
++with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as bundle:
++    for name in sorted(names):
++        bundle.write(os.path.join(src, name), name)
++PYEOF
++else
++  fail "neither zip nor python3: cannot bundle the overlay into the APK."
++fi
++[ -s "$project/app/src/main/assets/overlay.zip" ] || fail "the bundled overlay zip is empty."
+ mkdir -p "$project/app/src/main/jniLibs/arm64-v8a"
+ # Stripped for the APK; the unstripped one stays in the build tree for reading a crash's addresses.
+ strip_tool=$(ls "$NDK"/toolchains/llvm/prebuilt/*/bin/llvm-strip"$exe" 2>/dev/null | head -n 1)
+@@ -209,5 +232,6 @@ apk=$(ls "$project"/app/build/outputs/apk/debug/*.apk 2>/dev/null | head -n 1)
+ cp -f "$apk" "$BUILD/ZeroHourReforged.apk"
+ echo "[android] done: $BUILD/ZeroHourReforged.apk ($(du -h "$BUILD/ZeroHourReforged.apk" | cut -f1))"
+ echo "[android] The game files reach the phone on its first run: the PC launcher's Send to phone, or a folder."
++echo "[android] The fork's overlay is in the APK (overlay.zip) and extracts itself; by hand it is $BUILD/overlay."
+ echo "[android] By hand, in /sdcard/Android/data/$APP_ID/files/: Zero Hour's *.big, the original Generals'"
+ echo "[android] *.big in ZH_Generals/, and $BUILD/overlay as overlay/."
+-- 
+2.43.0
+
