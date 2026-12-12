@@ -17,16 +17,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Apply Louay merge patches
+      - name: Apply Louay clean merge patches
         run: |
           set -e
-          for p in patches/merge-step0-modesplit.patch patches/merge-step1-barvisible.patch patches/merge-step1b-logexport.patch patches/merge-step1c-version.patch patches/merge-step1d-defaultclassic.patch patches/merge-step3-input.patch patches/merge-step1e-signing.patch patches/merge-step1f-version502.patch patches/merge-step1e2-keystorepath.patch patches/merge-step1g-bundledoverlay.patch patches/merge-step1h-version504.patch patches/merge-step1i-vendorretry.patch patches/merge-step1j-vendorcache.patch patches/merge-step5a-verdict.patch patches/merge-step5g-version.patch patches/merge-step5b-grouppanel.patch patches/merge-step5f-online.patch patches/merge-step5c-orders.patch patches/merge-step5d-barscale.patch patches/merge-step5e-arabic.patch patches/merge-step5i-label.patch patches/merge-step5j-fixes-l3.patch patches/merge-step5k-optionslayout.patch patches/merge-step5l-fingerprint.patch patches/merge-step5m-arabicfont.patch patches/merge-step5m2-widechar.patch patches/merge-step5m3-fontquote.patch patches/merge-step5n-options-scroll.patch patches/merge-step5m3b-testguard.patch patches/merge-step5m3c-testpaths.patch patches/merge-step5o-orders-strip.patch patches/merge-step5p-arabic-tray.patch patches/merge-step5q-fingerprint.patch patches/merge-step5r-blur-text-sliders.patch; do
+          for p in patches/clean/0001-merge-step-0-split-the-touch-flag-into-TouchMode-off.patch patches/clean/0002-merge-step-1-classic-bar-visible-in-the-classic-touc.patch patches/clean/0003-merge-step-1b-one-tap-log-export-on-the-launcher-hom.patch patches/clean/0004-merge-step-1c-version-5.0.1-so-the-build-installs-ov.patch patches/clean/0005-merge-step-1d-Android-defaults-to-the-classic-touch-.patch patches/clean/0006-merge-step-3-classic-touch-input-completion-tap-orde.patch patches/clean/0007-merge-step-1e-stable-debug-signing-key-for-CI-builds.patch patches/clean/0008-merge-step-1f-version-5.0.2-50002.patch patches/clean/0009-merge-step-1g-bundled-overlay-extraction-so-first-ru.patch patches/clean/0010-merge-step-1e2-keystore-travels-with-app-module-vers.patch patches/clean/0011-merge-step-1h-version-5.0.4-50004.patch patches/clean/0012-merge-step-1i-vendor-downloads-validate-archive-byte.patch patches/clean/0013-merge-step-1j-vendored-archive-cache-wins-over-the-n.patch patches/clean/0014-merge-step-5a-5.0.4-verdict-fixes-two-finger-deselec.patch patches/clean/0015-merge-step-5g-version-5.0.5.patch patches/clean/0016-merge-step-5b-grouppanel.patch patches/clean/0017-merge-step-5f-online.patch patches/clean/0018-merge-step-5c-MYSOREZ-touch-order-surface.patch patches/clean/0019-merge-step-5d-live-Command-Bar-Size.patch patches/clean/0020-clean-build-strip-Arabic-launcher-strings-and-dead-A.patch patches/clean/0021-clean-build-channel-timeouts-and-fastest-display-mod.patch patches/clean/0022-clean-extract-final-5r-5o-5p-control-state-on-the-5d.patch patches/clean/0023-step-4a-classic-main-menu-in-mode-2.patch patches/clean/0024-step-4c-TouchUI_phoneSheets-gate-QuitMenu-classic-in.patch patches/clean/0025-step-4d-SaveLoad-PopupSaveLoad-classic-in-mode-2.patch patches/clean/0026-clean-build-version-5.0.11-50011-installs-over-5.0.1.patch patches/clean/0027-clean-build-options-layout-regen-5k-without-Arabic-B.patch; do
             echo "== $p"
             git apply --check "$p"
             git apply "$p"
           done
           grep -q "TouchModeType" GeneralsMD/Code/GameEngine/Include/Common/GlobalData.h
-          grep -q "v5.0.10" GeneralsMD/Code/CMakeLists.txt
+          grep -q "v5.0.11" GeneralsMD/Code/CMakeLists.txt
           grep -q 'projectDir/debug.keystore' GeneralsMD/Android/app/build.gradle
           grep -q "BundledData" GeneralsMD/Android/app/src/main/java/io/github/olcayseygan/zerohourreforged/LauncherActivity.java
           grep -q "assets/overlay.zip" build-android.sh
@@ -36,16 +36,20 @@ jobs:
           grep -q "ArmyDrawer_followControlBar" GeneralsMD/Code/GameEngine/Source/GameClient/GUI/ControlBar/ControlBar.cpp
           test -f GeneralsMD/Code/Data/Window/GroupPanel.wnd
           grep -q "zerohour.gg" build-android.sh
-          grep -q "GUI_COMMAND_GX_FORCE_ATTACK" GeneralsMD/Code/GameEngine/Include/Common/MessageStream.h || grep -rq "GUI_COMMAND_GX_FORCE_ATTACK" GeneralsMD/Code/GameEngine/Include/
+          grep -rq "GUI_COMMAND_GX_FORCE_ATTACK" GeneralsMD/Code/GameEngine/Include/
           grep -q "ControlBarUserScaleFactorFor" GeneralsMD/Code/GameEngine/Source/GameClient/GUI/ControlBar/ControlBar.cpp
-          grep -q "TEXT_LANGUAGE_ARABIC" GeneralsMD/Code/GameEngine/Include/Common/GlobalData.h
-          test -s GeneralsMD/Code/Data/Arabic/Generals.str
-          test -s GeneralsMD/Code/Data/Arabic/Fonts/NotoNaskhArabic-Regular.ttf
-          grep -q "^Language$" GeneralsMD/Code/Data/Arabic/Language.ini
+          grep -q "ClassicTouch_orderBlockLayout" GeneralsMD/Code/GameEngine/Include/GameClient/ClassicTouch.h
+          grep -q "classicMenu" GeneralsMD/Code/GameEngine/Source/GameClient/GUI/GUICallbacks/Menus/MainMenu.cpp
+          grep -q "TouchUI_phoneSheets" GeneralsMD/Code/GameEngine/Source/GameClient/GUI/TouchUI.cpp
           grep -q "pinFastestDisplayMode" GeneralsMD/Android/app/src/main/java/io/github/olcayseygan/zerohourreforged/ZeroHourActivity.java
           grep -q "setReadTimeout(25000)" GeneralsMD/Android/app/src/main/java/io/github/olcayseygan/zerohourreforged/Channel.java
-          grep -q "ensureLocalFontsInstalled" GeneralsMD/Code/GameEngine/Source/GameClient/GlobalLanguage.cpp
-          grep -q "DefaultWindowFont = \"Noto Naskh Arabic\"" GeneralsMD/Code/Data/Arabic/Language.ini
+          # Clean-build honesty gates: no Arabic layer, no fingerprint impersonation.
+          test ! -e GeneralsMD/Code/Data/Arabic
+          ! grep -rq "TEXT_LANGUAGE_ARABIC" GeneralsMD/Code/GameEngine/Include/
+          ! grep -rq "NotoNaskh" GeneralsMD/Code/Data/ GeneralsMD/Android/app/src/main/
+          ! grep -rq "m_releaseExeCRC" GeneralsMD/Code/
+          ! grep -rq "F2CC751F" GeneralsMD/Code/
+          ! grep -q '"v5.0.0"' GeneralsMD/Code/GameEngine/Source/GameNetwork/Online/OnlinePeer.cpp
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
